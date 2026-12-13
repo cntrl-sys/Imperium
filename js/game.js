@@ -14,7 +14,10 @@ export const gameState = {
     pendingInvite: null,
     onlineLobbyId: null,
     onlineInviteCode: null,
-    onlineRole: null
+    onlineRole: null,
+    onlineProfileId: null,
+    onlineSeat: null,
+    onlinePlayers: null
 };
 
 const screenRegistry = {};

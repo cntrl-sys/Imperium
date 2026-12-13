@@ -1,6 +1,6 @@
 import { maps } from "../data/worldMaps.js";
 import { nations } from "../data/nations.js";
-import { changeScreen } from "../game.js";
+import { changeScreen, gameState } from "../game.js";
 import * as online from "../services/onlineService.js";
 
 export function renderOnlineScreen(root, state) {
@@ -19,10 +19,13 @@ export function renderOnlineScreen(root, state) {
         </main>
     `;
     root.appendChild(screen);
-    screen.querySelector('[data-action="back"]').addEventListener("click", () => changeScreen("start"));
+    screen.querySelector('[data-action="back"]').addEventListener("click", async () => { await closeLobbyWatch(); changeScreen("start"); });
 
     const status = screen.querySelector("[data-online-status]");
     const content = screen.querySelector("[data-online-content]");
+    let lobbyWatchId = null;
+    let lobbyWatch = null;
+    let launchingLobby = false;
     const say = (message, error = false) => {
         status.textContent = message;
         status.classList.toggle("online-status--error", error);
@@ -226,6 +229,12 @@ export function renderOnlineScreen(root, state) {
             finally { button.disabled = false; }
         });
         content.querySelector('[data-lobby-form]')?.addEventListener("submit", handleCreateLobby);
+        const lobbyForm = content.querySelector('[data-lobby-form]');
+        lobbyForm?.elements.mapId.addEventListener("change", () => {
+            const map = maps.find((entry) => entry.id === lobbyForm.elements.mapId.value);
+            const count = lobbyForm.elements.opponentCount;
+            count.innerHTML = opponentOptions(map, Math.min(Number(count.value) - 1, Number(map?.opponents || 1) - 1));
+        });
         content.querySelector('[data-action="refresh-lobbies"]').addEventListener("click", loadPublicLobbies);
         content.querySelector('[data-profile-search]')?.addEventListener("submit", handleProfileSearch);
         if (state.onlineLobbyId) await showLobby(state.onlineLobbyId, profile);
@@ -239,11 +248,16 @@ export function renderOnlineScreen(root, state) {
             <form class="online-create-lobby" data-lobby-form>
                 <label class="online-field">Lobbyname<input name="title" maxlength="48" minlength="3" value="Imperivm-Kampagne" required /></label>
                 <label class="online-field">Karte<select name="mapId">${mapOptions}</select></label>
-                <label class="online-field">Weitere Reiche<select name="opponentCount">${Array.from({ length: 8 }, (_, i) => `<option value="${i + 1}" ${i === 3 ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label>
+                <label class="online-field">Weitere Reiche<select name="opponentCount">${opponentOptions(maps[0], 0)}</select></label>
                 <label class="online-field">Deine Nation<select name="nationId">${nationOptions}</select></label>
                 <label class="online-checkbox"><input type="checkbox" name="isPublic" /> In offener Lobby-Liste anzeigen</label>
                 <button class="btn btn--seal" type="submit">Lobby erstellen</button>
             </form>`;
+    }
+
+    function opponentOptions(map, selectedIndex = 0) {
+        const maximum = Math.max(1, Number(map?.opponents || 1));
+        return Array.from({ length: maximum }, (_, i) => `<option value="${i + 1}" ${i === selectedIndex ? "selected" : ""}>${i + 1}</option>`).join("");
     }
 
     async function handleCreateLobby(event) {
@@ -309,6 +323,10 @@ export function renderOnlineScreen(root, state) {
         try {
             const lobby = await online.getLobby(lobbyId);
             const amHost = lobby.host_profile_id === profile.id;
+            if (lobby.status === "running") {
+                await launchLobby(lobby, profile);
+                return;
+            }
             const inviteUrl = state.onlineInviteCode ? inviteLink(state.onlineInviteCode) : null;
             area.innerHTML = `
                 <section class="online-active-lobby">
@@ -329,12 +347,68 @@ export function renderOnlineScreen(root, state) {
                 event.currentTarget.disabled = true;
                 try {
                     await online.startLobby(lobbyId);
-                    say("Die Lobby ist gestartet. Das Online-Spiel wird verbunden.");
-                    await showLobby(lobbyId, profile);
+                    const started = await online.getLobby(lobbyId);
+                    await launchLobby(started, profile);
                 } catch (error) { say(error.message || "Die Partie konnte nicht gestartet werden.", true); event.currentTarget.disabled = false; }
             });
+            await watchLobby(lobbyId, profile);
             await loadFriendsToInvite(lobbyId, area.querySelector("[data-friends-invite]"));
         } catch (error) { area.innerHTML = `<p class="online-muted">${esc(error.message || "Lobbydaten konnten nicht geladen werden.")}</p>`; }
+    }
+
+    async function watchLobby(lobbyId, profile) {
+        if (lobbyWatchId === lobbyId && lobbyWatch) return;
+        await closeLobbyWatch();
+        lobbyWatchId = lobbyId;
+        try {
+            lobbyWatch = await online.subscribeToLobby(lobbyId, {
+                onChange: () => {
+                    void (async () => {
+                        if (launchingLobby || lobbyWatchId !== lobbyId) return;
+                        const lobby = await online.getLobby(lobbyId);
+                        if (lobby.status === "running") await launchLobby(lobby, profile);
+                        else await showLobby(lobbyId, profile);
+                    })().catch((error) => say(error.message || "Lobbyänderung konnte nicht geladen werden.", true));
+                },
+                onStatus: (connectionStatus, error) => {
+                    if (["CHANNEL_ERROR", "TIMED_OUT"].includes(connectionStatus)) say(error?.message || "Lobby-Verbindung unterbrochen.", true);
+                }
+            });
+        } catch (error) {
+            lobbyWatchId = null;
+            say(error.message || "Die Lobby kann gerade keine Live-Updates empfangen.", true);
+        }
+    }
+
+    async function closeLobbyWatch() {
+        lobbyWatchId = null;
+        const current = lobbyWatch;
+        lobbyWatch = null;
+        if (current) await current.close();
+    }
+
+    async function launchLobby(lobby, profile) {
+        if (launchingLobby || lobby.status !== "running") return;
+        const player = lobby.players.find((entry) => entry.profile_id === profile.id);
+        if (!player) { say("Du bist nicht mehr Teil dieser Lobby.", true); forgetLobby(); return; }
+        launchingLobby = true;
+        await closeLobbyWatch();
+        gameState.onlineLobbyId = lobby.id;
+        gameState.onlineInviteCode = state.onlineInviteCode;
+        gameState.onlineRole = player.is_host ? "host" : "guest";
+        gameState.onlineProfileId = profile.id;
+        gameState.onlineSeat = Number(player.seat);
+        gameState.onlinePlayers = lobby.players.map((member) => ({
+            profileId: member.profile_id,
+            seat: Number(member.seat),
+            nationId: member.nation_id,
+            isHost: Boolean(member.is_host)
+        }));
+        gameState.selectedNationId = player.nation_id;
+        gameState.selectedMapId = lobby.map_id;
+        gameState.selectedOpponentCount = Number(lobby.opponent_count);
+        gameState.resumeSavedGame = false;
+        changeScreen("game");
     }
 
     async function loadFriendsToInvite(lobbyId, area) {

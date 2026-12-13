@@ -42,6 +42,8 @@ export const match = {
     diplomacy: null,
     goldDepositsVersion: 0,
     combatVisuals: [],
+    online: null,
+    winnerId: null,
 
     gameOver: null // null | "win" | "lose"
 };
@@ -117,6 +119,8 @@ export function initMatch(nationId, mapId, options = {}) {
     match.selectedUnitIds = [];
     match.visibility = null;
     match.gameOver = null;
+    match.online = null;
+    match.winnerId = null;
     match.events = [];
     match.combatVisuals = [];
 

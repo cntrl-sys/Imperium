@@ -5,7 +5,7 @@
 // Enthält bewusst nur Rendering + DOM-Interaktion — die eigentliche
 // Spiellogik lebt in js/game/*.js und js/ai/bot.js.
 
-import { changeScreen } from "../game.js";
+import { changeScreen, gameState } from "../game.js";
 import { getNationById } from "../data/nations.js";
 import { unitTypes, getUnitTypeById } from "../data/units.js";
 import { match, initMatch, getSelectedUnit, getSelectedUnits, selectUnit, selectUnits, clearSelection, getPlayerById } from "../game/gameState.js";
@@ -32,6 +32,7 @@ import { technologies } from "../data/technologies.js";
 import { advanceAcademyTraining, academyCourses, startAcademyTraining } from "../game/academyTraining.js";
 import { advanceWorkerResourceOrders, assignWorkerResource } from "../game/workerJobs.js";
 import * as online from "../services/onlineService.js";
+import { prepareOnlineMatch, connectOnlineGame, disconnectOnlineGame, isOnlineGuest, sendOnlineCommand, canonicalOwner } from "../game/multiplayer.js";
 
 const TILE_SIZE = 64;
 
@@ -59,8 +60,12 @@ let lastFrameTime = 0;
 
 export function renderGameScreen(root, navState) {
     stopAnimationLoop();
+    const onlineGame = Boolean(navState.onlineLobbyId && navState.onlineRole && navState.onlinePlayers?.length);
 
-    if (navState.resumeSavedGame) {
+    if (onlineGame) {
+        initMatch(navState.selectedNationId, navState.selectedMapId, { opponentCount: navState.selectedOpponentCount });
+        prepareOnlineMatch(navState);
+    } else if (navState.resumeSavedGame) {
         if (!restoreSavedMatch()) initMatch(navState.selectedNationId, navState.selectedMapId, { opponentCount: navState.selectedOpponentCount });
         navState.resumeSavedGame = false;
     } else {
@@ -108,7 +113,8 @@ export function renderGameScreen(root, navState) {
             <button class="btn btn--hud" data-action="toggle-relations">Beziehungen</button>
         </div>
         <div class="game-controls-hint">Truppen sammeln · mindestens 3 Kämpfer belagern Hauptstädte · Jäger erkunden weiter</div>
-        <div class="hud-bottom-right"><span class="realtime-indicator"><i></i> Echtzeit</span></div>
+        <div class="hud-bottom-right"><span class="realtime-indicator"><i></i> ${onlineGame ? "Verbinde Mehrspieler …" : "Echtzeit"}</span></div>
+        <div class="online-sync-overlay" ${onlineGame && navState.onlineRole === "guest" ? "" : "hidden"}><span>Gemeinsame Partie wird synchronisiert …</span></div>
 
         <div class="units-panel" hidden>
             <div class="units-panel__header">
@@ -284,7 +290,9 @@ export function renderGameScreen(root, navState) {
         if (x < 0 || y < 0 || x >= match.map.width || y >= match.map.height) return;
 
         if (pendingBuildingType) {
-            const result = constructBuilding("player", pendingBuildingType, x, y);
+            const result = isOnlineGuest()
+                ? (sendOnlineCommand({ type: "build", buildingTypeId: pendingBuildingType, x, y }) ? { ok: true } : { ok: false, reason: "Verbindung zum Host fehlt." })
+                : constructBuilding("player", pendingBuildingType, x, y);
             if (result.ok) {
                 pendingBuildingType = null;
                 controlsHint.textContent = "Truppen sammeln · 3 Kämpfer halten eine Hauptstadtbelagerung · Jäger sehen weiter";
@@ -400,7 +408,9 @@ export function renderGameScreen(root, navState) {
     researchGrid.addEventListener("click", (event) => {
         const card = event.target.closest("[data-research-id]");
         if (!card || card.disabled) return;
-        const result = startResearch("player", card.dataset.researchId);
+        const result = isOnlineGuest()
+            ? (sendOnlineCommand({ type: "research", technologyId: card.dataset.researchId }) ? { ok: true } : { ok: false, reason: "Verbindung zum Host fehlt." })
+            : startResearch("player", card.dataset.researchId);
         if (!result.ok) showMessage(messageEl, result.reason);
         renderResearchPanel(researchGrid);
         saveCurrentMatch();
@@ -414,7 +424,9 @@ export function renderGameScreen(root, navState) {
     academyGrid.addEventListener("click", (event) => {
         const button = event.target.closest("[data-academy-train]");
         if (!button || button.disabled) return;
-        const result = startAcademyTraining(button.dataset.academyId, button.dataset.academyTrain);
+        const result = isOnlineGuest()
+            ? (sendOnlineCommand({ type: "train", academyId: button.dataset.academyId, unitTypeId: button.dataset.academyTrain }) ? { ok: true } : { ok: false, reason: "Verbindung zum Host fehlt." })
+            : startAcademyTraining(button.dataset.academyId, button.dataset.academyTrain);
         if (!result.ok) showMessage(messageEl, result.reason);
         renderAcademyPanel(academyGrid);
         updateHud(turnEl, goldEl, opponentsEl, materialsEl);
@@ -463,11 +475,16 @@ export function renderGameScreen(root, navState) {
             resource: screen.querySelector('[data-trade="request-resource"]').value,
             amount: Number(screen.querySelector('[data-trade="request-amount"]').value)
         };
-        const result = proposeTrade("player", opponentId, offer, request);
+        const result = isOnlineGuest()
+            ? (sendOnlineCommand({ type: "trade", targetOwner: canonicalOwner(opponentId), offer, request })
+                ? { ok: true, reason: "Handelsangebot an den Host gesendet. Die Antwort erscheint in der Chronik." }
+                : { ok: false, reason: "Verbindung zum Host fehlt." })
+            : proposeTrade("player", opponentId, offer, request);
         saveCurrentMatch();
         tradeStatus.textContent = result.reason;
         if (!result.ok) return;
 
+        if (result.approved !== undefined) {
         tradePortraitPanel.classList.toggle("trade-panel__portrait--approved", result.approved);
         tradePortraitPanel.classList.toggle("trade-panel__portrait--denied", !result.approved);
         const opponent = getPlayerById(opponentId);
@@ -478,6 +495,7 @@ export function renderGameScreen(root, navState) {
             const reaction = result.approved ? "approve" : "deny";
             setTradePortrait(tradePortrait, `assets/trade/${reaction}/${artId}.png`, opponentNation.image);
         }
+        }
         updateHud(turnEl, goldEl, opponentsEl, materialsEl);
         renderChronicle(chronicleList);
         refreshUnitsPanelAffordability(unitsGrid);
@@ -487,7 +505,9 @@ export function renderGameScreen(root, navState) {
     unitsGrid.addEventListener("click", (event) => {
         const card = event.target.closest(".unit-card");
         if (!card) return;
-        const result = purchaseUnit("player", card.dataset.unitTypeId);
+        const result = isOnlineGuest()
+            ? (sendOnlineCommand({ type: "recruit", unitTypeId: card.dataset.unitTypeId }) ? { ok: true } : { ok: false, reason: "Verbindung zum Host fehlt." })
+            : purchaseUnit("player", card.dataset.unitTypeId);
         if (!result.ok) {
             showMessage(messageEl, result.reason);
             return;
@@ -502,10 +522,30 @@ export function renderGameScreen(root, navState) {
 
     screen.querySelector('[data-action="back-to-start"]').addEventListener("click", () => {
         stopAnimationLoop();
+        if (match.online) void disconnectOnlineGame();
+        gameState.onlineLobbyId = null; gameState.onlineInviteCode = null; gameState.onlineRole = null; gameState.onlineProfileId = null;
+        gameState.onlinePlayers = []; gameState.onlineSeat = null;
+        localStorage.removeItem("imperivm.online.lobby");
+        localStorage.removeItem("imperivm.online.invite");
         changeScreen("start");
     });
 
     startAnimationLoop(boardEl);
+    if (onlineGame) {
+        void connectOnlineGame({
+            onStatus: (status) => {
+                const indicator = screen.querySelector(".realtime-indicator");
+                if (indicator) indicator.innerHTML = `<i></i> ${status === "SUBSCRIBED" ? "Mehrspieler verbunden" : "Mehrspieler: " + status}`;
+            },
+            onSnapshot: () => refreshFromOnlineSnapshot(screen, boardEl, minimapContext, viewport, minimapCanvas, chronicleList, gameOverEl)
+        }).catch((error) => {
+            console.error("Mehrspieler-Verbindung fehlgeschlagen.", error);
+            const indicator = screen.querySelector(".realtime-indicator");
+            if (indicator) indicator.textContent = "Mehrspieler-Verbindung unterbrochen";
+            const overlay = screen.querySelector(".online-sync-overlay");
+            if (overlay) overlay.textContent = "Verbindung unterbrochen · warte auf den Host …";
+        });
+    }
     if (match.gameOver) showGameOver(gameOverEl);
 }
 
@@ -818,7 +858,7 @@ function buildStructureMarker(structure, kind, symbol) {
     el.className = `structure-marker structure-marker--${kind}`;
     positionEl(el, structure.x, structure.y);
     el.style.setProperty("--marker-color", nation ? nation.color : "#b8935a");
-    el.dataset.owner = structure.owner;
+    el.dataset.owner = match.online?.canonicalToLocal?.[structure.owner] || structure.owner;
     el.dataset.kind = kind;
     el.textContent = symbol;
     if (kind === "capital") {
@@ -1029,6 +1069,11 @@ function handleTileClick(x, y, boardEl, messageEl, event = {}) {
             const passenger = selected[0];
             const isAdjacent = Math.max(Math.abs(passenger.x - clickedUnit.x), Math.abs(passenger.y - clickedUnit.y)) <= 1;
             if (["land", "cavalry"].includes(firstType?.category) && clickedType?.category === "ship" && isAdjacent) {
+                if (isOnlineGuest()) {
+                    sendOnlineCommand({ type: "embark", unitId: passenger.id, shipId: clickedUnit.id });
+                    showMessage(messageEl, "Einschiffbefehl an den Host gesendet.");
+                    return;
+                }
                 const result = embarkUnit(passenger, clickedUnit);
                 if (result.ok) {
                     clearSelection();
@@ -1054,6 +1099,11 @@ function handleTileClick(x, y, boardEl, messageEl, event = {}) {
 
     if (clickedUnit && clickedUnit.owner !== "player") {
         const attackers = selected.filter((unit) => getUnitTypeById(unit.typeId)?.canAttack);
+        if (isOnlineGuest()) {
+            if (attackers.length) sendOnlineCommand({ type: "attack-unit", unitIds: attackers.map((unit) => unit.id), targetId: clickedUnit.id });
+            showMessage(messageEl, attackers.length ? "Angriffsbefehl an den Host gesendet." : "Wähle zuerst kämpfende Einheiten aus.");
+            return;
+        }
         const ready = attackers.filter((unit) => canAttack(unit, clickedUnit));
         if (ready.length === 1 && attackers.length === 1) {
             ready[0].moveOrder = null;
@@ -1071,6 +1121,10 @@ function handleTileClick(x, y, boardEl, messageEl, event = {}) {
     let clickedBuilding = getBuildingAt(x, y);
     if (clickedBuilding?.owner !== "player" && !isVisibleToPlayer(x, y)) clickedBuilding = null;
     if (clickedBuilding?.typeId === "gate" && clickedBuilding.owner === "player") {
+        if (isOnlineGuest()) {
+            if (selected.length === 1) sendOnlineCommand({ type: "move", unitIds: [selected[0].id], x, y });
+            return;
+        }
         const moved = selected.length === 1 && issueMoveOrder(selected[0], x, y);
         if (moved) showMessage(messageEl, "Das eigene Tor öffnet sich für deine Truppen.");
         else if (selected.length > 1) showMessage(messageEl, "Schicke die Truppen einzeln durch das Tor.");
@@ -1078,6 +1132,11 @@ function handleTileClick(x, y, boardEl, messageEl, event = {}) {
     }
     if (clickedBuilding) {
         const attackers = selected.filter((unit) => getUnitTypeById(unit.typeId)?.canAttack);
+        if (isOnlineGuest()) {
+            if (attackers.length) sendOnlineCommand({ type: "attack-building", unitIds: attackers.map((unit) => unit.id), targetId: clickedBuilding.id });
+            showMessage(messageEl, attackers.length ? "Angriffsbefehl an den Host gesendet." : "Wähle zuerst kämpfende Einheiten aus.");
+            return;
+        }
         const ready = attackers.filter((unit) => canAttackBuilding(unit, clickedBuilding));
         if (ready.length === 1 && attackers.length === 1) { ready[0].moveOrder = null; attackBuilding(ready[0], clickedBuilding); }
         else if (attackers.length) {
@@ -1094,16 +1153,34 @@ function handleTileClick(x, y, boardEl, messageEl, event = {}) {
     }
     if (selected.length === 1) {
         const unit = selected[0];
+        if (isOnlineGuest() && unit.typeId === "worker" && tile.resource) {
+            sendOnlineCommand({ type: "gather", unitId: unit.id, resource: tile.resource, x, y });
+            showMessage(messageEl, "Sammelbefehl an den Host gesendet.");
+            return;
+        }
         if (unit.typeId === "worker" && unit.academyTrained && tile.resource && assignWorkerResource(unit, tile.resource, tile)) {
             showMessage(messageEl, `Arbeiter sammelt jetzt ${tile.resource} und sucht nach Erschöpfung automatisch das nächste Vorkommen.`);
             return;
         }
         if (getUnitTypeById(unit.typeId)?.category === "ship" && unit.cargo?.length && ["land", "bridge"].includes(tile.terrain)) {
+            if (isOnlineGuest()) {
+                sendOnlineCommand({ type: "disembark", shipId: unit.id, x, y });
+                showMessage(messageEl, "Ausschiffbefehl an den Host gesendet.");
+                return;
+            }
             const result = disembarkUnit(unit, x, y);
             if (result.ok) showMessage(messageEl, "Truppen sind an Land gegangen.");
             else showMessage(messageEl, result.reason);
             return;
         }
+    }
+    if (isOnlineGuest()) {
+        const ids = selected.map((unit) => unit.id);
+        if (ids.length) {
+            sendOnlineCommand({ type: "move", unitIds: ids, x, y });
+            showMessage(messageEl, "Bewegungsbefehl an den Host gesendet.");
+        }
+        return;
     }
     const ordered = selected.length > 1 ? issueGroupMoveOrders(selected, x, y) : (issueMoveOrder(selected[0], x, y) ? selected : []);
     if (ordered.length) {
@@ -1206,8 +1283,8 @@ function renderChronicle(list) {
 function renderMoodBoard(board) {
     if (!board) return;
     board.replaceChildren();
-    const human = match.players.find((player) => player.isHuman);
-    const opponents = match.players.filter((player) => !player.isHuman);
+    const human = getPlayerById("player");
+    const opponents = match.players.filter((player) => player.id !== human?.id);
     if (!opponents.length) {
         board.textContent = "Es gibt keine anderen Reiche auf dieser Karte.";
         return;
@@ -1258,7 +1335,11 @@ function updateStructureMarkers(boardEl) {
         const capital = match.capitals.find((entry) => entry.owner === marker.dataset.owner);
         const port = match.ports.find((entry) => entry.owner === marker.dataset.owner);
         const structure = marker.dataset.kind === "capital" ? capital : port;
-        marker.hidden = marker.dataset.owner !== "player" && !isVisibleToPlayer(structure?.x ?? -1, structure?.y ?? -1);
+        marker.hidden = !structure || !Number.isFinite(structure.x) || !Number.isFinite(structure.y) ||
+            (marker.dataset.owner !== "player" && !isVisibleToPlayer(structure.x, structure.y));
+        if (structure && Number.isFinite(structure.x) && Number.isFinite(structure.y)) positionEl(marker, structure.x, structure.y);
+        const ownerNation = getNationById(getPlayerById(structure?.owner)?.nationId);
+        if (ownerNation) marker.style.setProperty("--marker-color", ownerNation.color);
         marker.classList.toggle("structure-marker--destroyed", marker.dataset.kind === "capital" && capital?.destroyed);
         if (marker.dataset.kind === "capital" && capital) {
             const percent = Math.max(0, Math.min(100, ((capital.siegeProgress || 0) / 30_000) * 100));
@@ -1278,6 +1359,9 @@ function updateStructureMarkers(boardEl) {
             marker = buildBuildingMarker(building);
             markerLayer.appendChild(marker);
         }
+        positionEl(marker, building.x, building.y);
+        const ownerNation = getNationById(getPlayerById(building.owner)?.nationId);
+        if (ownerNation) marker.style.setProperty("--marker-color", ownerNation.color);
         marker.classList.toggle("structure-marker--destroyed", building.destroyed);
         marker.hidden = (building.owner !== "player" && !isVisibleToPlayer(building.x, building.y)) ||
             (building.destroyed && match.buildings.some((other) => !other.destroyed && other.x === building.x && other.y === building.y));
@@ -1293,6 +1377,7 @@ function updateStructureMarkers(boardEl) {
 // ============================================================
 
 function buildUnitsPanelContent(unitsGrid, nationId) {
+    unitsGrid.dataset.nationId = nationId || "";
     const availableUnits = unitTypes
         .filter((unitType) => !unitType.nations || unitType.nations.includes(nationId))
         .sort((a, b) => Number(Boolean(b.nations)) - Number(Boolean(a.nations)));
@@ -1427,7 +1512,8 @@ function updateHud(turnEl, goldEl, opponentsEl, materialsEl) {
 
 const PLAYER_COLORS = ["#4bb7ff", "#f04444", "#f3c642", "#49d17d", "#c779ff", "#ff8b38", "#58e0d1", "#f06faf", "#d2d7de"];
 function getOwnerColor(owner) {
-    const index = Math.max(0, match.players.findIndex((player) => player.id === owner));
+    const player = getPlayerById(owner);
+    const index = Number.isFinite(player?.seat) ? player.seat : Math.max(0, match.players.findIndex((entry) => entry.id === owner));
     return PLAYER_COLORS[index % PLAYER_COLORS.length];
 }
 
@@ -1524,6 +1610,24 @@ function recordCompletedMatch(gameOverEl) {
     saveCurrentMatch();
     const status = gameOverEl.querySelector(".game-over-screen__profile-status");
     const player = getPlayerById("player");
+    if (match.online) {
+        if (isOnlineGuest()) {
+            if (status) status.textContent = "Partie beendet. Der Host speichert die gemeinsamen Profilstatistiken.";
+            return;
+        }
+        const winnerProfileId = match.online.profileByOwnerId[match.winnerId] || null;
+        if (!match.online.resultSaved) {
+            match.online.resultSaved = true;
+            void online.finishLobbyMatch(match.online.lobbyId, winnerProfileId).then((recorded) => {
+                if (recorded && status) status.textContent = "Sieg, Niederlage und Erfahrungspunkte wurden für alle Profile gespeichert.";
+            }).catch((error) => {
+                match.online.resultSaved = false;
+                console.warn("Mehrspieler-Ergebnis konnte nicht gespeichert werden.", error);
+                if (status) status.textContent = "Partie beendet. Das gemeinsame Ergebnis konnte nicht gespeichert werden.";
+            });
+        }
+        return;
+    }
     void online.recordSoloGameResult({
         gameId: match.gameId,
         won: match.gameOver === "win",
@@ -1556,17 +1660,31 @@ function startAnimationLoop(boardEl) {
     const step = (time) => {
         const dt = Math.min(100, time - lastFrameTime);
         lastFrameTime = time;
-        if (!match.gameOver) match.elapsedSeconds = (match.elapsedSeconds || 0) + dt / 1000;
-        if (!match.gameOver && advanceResearch(dt)) saveCurrentMatch();
-        if (!match.gameOver) advanceWorkerResourceOrders(time);
-        if (!match.gameOver && advanceAcademyTraining(dt)) {
+        const remoteGuest = isOnlineGuest();
+        if (!remoteGuest && !match.gameOver) match.elapsedSeconds = (match.elapsedSeconds || 0) + dt / 1000;
+        if (!remoteGuest && !match.gameOver && advanceResearch(dt)) saveCurrentMatch();
+        if (!remoteGuest && !match.gameOver) advanceWorkerResourceOrders(time);
+        if (!remoteGuest && !match.gameOver && advanceAcademyTraining(dt)) {
             renderUnits(boardEl);
             updateStructureMarkers(boardEl);
             saveCurrentMatch();
         }
-        advanceMoveOrders(time);
+        if (!remoteGuest) advanceMoveOrders(time);
         syncUnitPositions(boardEl);
         renderCombatVisuals(boardEl);
+        if (remoteGuest) {
+            const screen = boardEl.closest(".game-screen");
+            const hud = screen.querySelector('[data-stat="turn"]');
+            updateHud(hud, screen.querySelector('[data-stat="gold"]'), screen.querySelector('[data-stat="opponents"]'), screen.querySelector('[data-stat="materials"]'));
+            if (match.gameOver) {
+                showGameOver(screen.querySelector(".game-over-screen"));
+                return;
+            }
+            match.units.forEach((unit) => tickAnimation(unit, dt));
+            updateUnitSprites(boardEl);
+            animationLoopHandle = window.requestAnimationFrame(step);
+            return;
+        }
         visionElapsed += dt;
         if (visionElapsed >= 240) {
             visionElapsed = 0;
@@ -1655,6 +1773,81 @@ function startAnimationLoop(boardEl) {
         animationLoopHandle = window.requestAnimationFrame(step);
     };
     animationLoopHandle = window.requestAnimationFrame(step);
+}
+
+function refreshFromOnlineSnapshot(screen, boardEl, minimapContext, viewport, minimapCanvas, chronicleList, gameOverEl) {
+    screen.querySelector(".online-sync-overlay")?.setAttribute("hidden", "");
+    syncUnitPositions(boardEl);
+    updateStructureMarkers(boardEl);
+    drawFogOfWar(boardEl.querySelector(".fog-layer"));
+    const resourceSignature = match.tiles.flat().filter((tile) => tile.resource).map((tile) => `${tile.x},${tile.y}:${tile.resource}:${tile.resourceAmount}`).join("|");
+    if (screen.dataset.onlineResourceSignature !== resourceSignature) {
+        screen.dataset.onlineResourceSignature = resourceSignature;
+        renderResourceMarkers(boardEl);
+    }
+    const chronicleSignature = JSON.stringify(match.events || []);
+    if (screen.dataset.onlineChronicleSignature !== chronicleSignature) {
+        screen.dataset.onlineChronicleSignature = chronicleSignature;
+        renderChronicle(chronicleList);
+    }
+    updateHud(screen.querySelector('[data-stat="turn"]'), screen.querySelector('[data-stat="gold"]'), screen.querySelector('[data-stat="opponents"]'), screen.querySelector('[data-stat="materials"]'));
+    const playerNation = getNationById(getPlayerById("player")?.nationId);
+    if (playerNation && screen.style.getPropertyValue("--nation-color") !== playerNation.color) {
+        screen.style.setProperty("--nation-color", playerNation.color);
+        screen.querySelector('[data-stat="nation"]').textContent = `${playerNation.name} — ${playerNation.leader}`;
+    }
+    const unitsGrid = screen.querySelector(".units-panel__grid");
+    if (unitsGrid.dataset.nationId !== (playerNation?.id || "")) {
+        buildUnitsPanelContent(unitsGrid, playerNation?.id);
+    }
+    refreshUnitsPanelAffordability(unitsGrid);
+    if (!screen.dataset.onlineScrolled) {
+        const capital = match.capitals.find((entry) => entry.owner === "player");
+        if (capital) {
+            viewport.scrollLeft = Math.max(0, capital.x * TILE_SIZE - viewport.clientWidth / 2);
+            viewport.scrollTop = Math.max(0, capital.y * TILE_SIZE - viewport.clientHeight / 2);
+            screen.dataset.onlineScrolled = "true";
+        }
+    }
+    drawMinimap(minimapContext, viewport, minimapCanvas);
+    const relationsPanel = screen.querySelector(".relations-panel");
+    const relationsSignature = JSON.stringify(match.diplomacy || {});
+    if (!relationsPanel.hidden && screen.dataset.onlineRelationsSignature !== relationsSignature) {
+        screen.dataset.onlineRelationsSignature = relationsSignature;
+        renderMoodBoard(relationsPanel.querySelector(".relations-board"));
+    }
+    const researchPanel = screen.querySelector(".research-panel");
+    const playerState = getPlayerById("player");
+    const researchSignature = JSON.stringify([playerState?.research || {}, playerState?.resources || {}]);
+    if (!researchPanel.hidden && screen.dataset.onlineResearchSignature !== researchSignature) {
+        screen.dataset.onlineResearchSignature = researchSignature;
+        renderResearchPanel(researchPanel.querySelector(".research-panel__grid"));
+    }
+    const academyPanel = screen.querySelector(".academy-panel");
+    const academySignature = JSON.stringify([playerState?.resources || {}, match.buildings.filter((building) => building.owner === "player").map(({ id, training }) => [id, training || null])]);
+    if (!academyPanel.hidden && screen.dataset.onlineAcademySignature !== academySignature) {
+        screen.dataset.onlineAcademySignature = academySignature;
+        renderAcademyPanel(academyPanel.querySelector(".academy-panel__grid"));
+    }
+    const tradeResult = match.online?.latestTradeResult;
+    if (tradeResult?.id && screen.dataset.onlineTradeResultId !== tradeResult.id) {
+        screen.dataset.onlineTradeResultId = tradeResult.id;
+        const status = screen.querySelector('[data-trade="status"]');
+        const portrait = screen.querySelector('[data-trade="portrait"]');
+        const caption = screen.querySelector('[data-trade="caption"]');
+        const portraitPanel = screen.querySelector(".trade-panel__portrait");
+        if (status) status.textContent = tradeResult.reason || "Das Reich hat auf dein Angebot geantwortet.";
+        portraitPanel?.classList.toggle("trade-panel__portrait--approved", tradeResult.ok && tradeResult.approved);
+        portraitPanel?.classList.toggle("trade-panel__portrait--denied", tradeResult.ok && !tradeResult.approved);
+        const opponent = getPlayerById(tradeResult.targetOwner);
+        const nation = opponent && getNationById(opponent.nationId);
+        if (caption) caption.textContent = tradeResult.approved ? "Das Reich nimmt den Handel an" : "Das Reich lehnt den Handel ab";
+        if (nation && portrait) {
+            const reaction = tradeResult.approved ? "approve" : "deny";
+            setTradePortrait(portrait, `assets/trade/${reaction}/${getTradeArtId(nation.id)}.png`, nation.image);
+        }
+    }
+    if (match.gameOver) showGameOver(gameOverEl);
 }
 
 function syncUnitPositions(boardEl) {

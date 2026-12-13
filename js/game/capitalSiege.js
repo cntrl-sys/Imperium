@@ -51,14 +51,22 @@ function captureCapital(capital, attackerOwner) {
         building.health = 0;
     });
 
-    if (capital.owner === "player") {
+    if (capital.owner === "player") recordEvent("Deine Hauptstadt ist gefallen. Das Reich ist besiegt.", "defeat");
+    const survivingCapitals = match.capitals.filter((entry) => !entry.destroyed);
+    const remainingEnemies = survivingCapitals.filter((entry) => entry.owner !== "player");
+    if (!match.online && capital.owner === "player") {
+        match.winnerId = attackerOwner;
         match.gameOver = "lose";
-        recordEvent("Deine Hauptstadt ist gefallen. Das Reich ist besiegt.", "defeat");
-    } else if (attackerOwner === "player") {
-        const remainingOpponents = match.capitals.filter((entry) => entry.owner !== "player" && !entry.destroyed);
-        if (!remainingOpponents.length) {
-            match.gameOver = "win";
-            recordEvent("Alle gegnerischen Hauptstädte sind gefallen. Das Reich hat gesiegt!", "victory");
-        }
+    } else if (!match.online && !remainingEnemies.length) {
+        match.winnerId = "player";
+        match.gameOver = "win";
+    } else if (match.online && survivingCapitals.length <= 1) {
+        match.winnerId = survivingCapitals[0]?.owner || attackerOwner;
+        match.gameOver = match.winnerId === "player" ? "win" : "lose";
+    }
+    if (match.gameOver) {
+        recordEvent(match.gameOver === "win"
+            ? "Alle gegnerischen Hauptstädte sind gefallen. Das Reich hat gesiegt!"
+            : `${getRealmName(match.winnerId)} hat alle Hauptstädte erobert.`, match.gameOver === "win" ? "victory" : "defeat");
     }
 }

@@ -22,16 +22,18 @@ import { technologies } from "../data/technologies.js";
 
 export function runBotTurn() {
     evaluatePeacefulAI();
-    const playerCapital = getCapitalByOwner("player");
 
     for (const opponent of match.players.filter((player) => !player.isHuman)) {
         const capital = getCapitalByOwner(opponent.id);
         if (!capital || capital.destroyed) continue;
         buildAIInfrastructure(opponent, capital);
         recruitForStrategy(opponent);
-        if (!areAtWar(opponent.id, "player")) continue;
+        const humanTargets = match.players.filter((player) => player.isHuman && areAtWar(opponent.id, player.id))
+            .map((player) => getCapitalByOwner(player.id)).filter((entry) => entry && !entry.destroyed);
+        if (!humanTargets.length) continue;
+        const targetCapital = humanTargets.sort((a, b) => distanceToNearestUnit(opponent.id, a) - distanceToNearestUnit(opponent.id, b))[0];
         if (["inselarchipel", "saphirmeer"].includes(match.map.id)) {
-            runArchipelagoTurn(opponent, playerCapital);
+            runArchipelagoTurn(opponent, targetCapital);
             continue;
         }
         for (const unit of getUnitsByOwner(opponent.id)) {
@@ -49,7 +51,7 @@ export function runBotTurn() {
                 continue;
             }
 
-            moveTowardsCapital(unit, playerCapital);
+            moveTowardsCapital(unit, targetCapital);
         }
     }
 }
@@ -240,12 +242,17 @@ function findPath(unit, goalTest) {
 }
 
 function findAttackTarget(unit) {
-    const playerUnits = getUnitsByOwner("player");
-    return playerUnits.find((enemy) => areAtWar(unit.owner, enemy.owner) && canAttack(unit, enemy)) || null;
+    return match.units.find((enemy) => enemy.owner !== unit.owner && areAtWar(unit.owner, enemy.owner) && canAttack(unit, enemy)) || null;
 }
 
 function findAttackableBuilding(unit) {
-    return getBuildingsByOwner("player").find((building) => areAtWar(unit.owner, building.owner) && canAttackBuilding(unit, building)) || null;
+    return match.buildings.find((building) => building.owner !== unit.owner && !building.destroyed && areAtWar(unit.owner, building.owner) && canAttackBuilding(unit, building)) || null;
+}
+
+function distanceToNearestUnit(owner, capital) {
+    const units = getUnitsByOwner(owner);
+    if (!units.length) return Infinity;
+    return Math.min(...units.map((unit) => Math.max(Math.abs(unit.x - capital.x), Math.abs(unit.y - capital.y))));
 }
 
 function moveTowardsCapital(unit, capital) {

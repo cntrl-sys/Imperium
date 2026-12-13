@@ -579,6 +579,25 @@ button {
     overflow: hidden;
 }
 
+.online-sync-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+    color: #f2e7ca;
+    background: rgba(8, 13, 14, 0.88);
+    font: 600 1rem var(--font-display);
+    letter-spacing: 0.04em;
+    text-align: center;
+    pointer-events: none;
+    backdrop-filter: blur(6px);
+}
+
+.online-sync-overlay[hidden] { display: none; }
+
 .game-screen__panel {
     text-align: center;
     padding: 3rem 4rem;

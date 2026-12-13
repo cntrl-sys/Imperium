@@ -11,20 +11,24 @@ export function diplomacyKey(first, second) {
 
 export function ensureDiplomacy() {
     match.diplomacy ||= {};
-    const player = match.players.find((entry) => entry.isHuman);
-    if (!player) return;
-    for (const opponent of match.players.filter((entry) => !entry.isHuman)) {
-        const key = diplomacyKey(player.id, opponent.id);
-        if (match.diplomacy[key]) continue;
-        match.diplomacy[key] = {
-            first: player.id,
-            second: opponent.id,
-            status: "peace",
-            mood: 58 + Math.floor(Math.random() * 31),
-            aiAggression: aggressionByStrategy[opponent.aiStrategy] || 0.22,
-            nextDecisionAt: 100 + Math.random() * 160,
-            warStartedAt: null
-        };
+    for (let firstIndex = 0; firstIndex < match.players.length; firstIndex++) {
+        for (let secondIndex = firstIndex + 1; secondIndex < match.players.length; secondIndex++) {
+            const first = match.players[firstIndex];
+            const second = match.players[secondIndex];
+            if (!first.isHuman && !second.isHuman) continue;
+            const key = diplomacyKey(first.id, second.id);
+            if (match.diplomacy[key]) continue;
+            const aiPlayer = first.isHuman ? second : first;
+            match.diplomacy[key] = {
+                first: first.id,
+                second: second.id,
+                status: "peace",
+                mood: 58 + Math.floor(Math.random() * 31),
+                aiAggression: aiPlayer.isHuman ? 0 : aggressionByStrategy[aiPlayer.aiStrategy] || 0.22,
+                nextDecisionAt: aiPlayer.isHuman ? Number.MAX_SAFE_INTEGER : 100 + Math.random() * 160,
+                warStartedAt: null
+            };
+        }
     }
 }
 
@@ -64,17 +68,18 @@ export function declareWar(attacker, defender, reason = "") {
 export function evaluatePeacefulAI() {
     ensureDiplomacy();
     const time = match.elapsedSeconds || 0;
-    const player = match.players.find((entry) => entry.isHuman);
-    if (!player) return false;
     let changed = false;
-    for (const opponent of match.players.filter((entry) => !entry.isHuman)) {
-        const relation = getDiplomacyRelation(player.id, opponent.id);
-        if (!relation || relation.status === "war" || time < relation.nextDecisionAt) continue;
-        const chance = Math.max(0.06, Math.min(0.72, relation.aiAggression + (55 - relation.mood) / 240));
-        if (Math.random() < chance) {
-            changed = declareWar(opponent.id, player.id, "der Frieden ist zerbrochen") || changed;
-        } else {
-            relation.nextDecisionAt = time + 45 + Math.random() * 100;
+    const humans = match.players.filter((player) => player.isHuman);
+    for (const ai of match.players.filter((player) => !player.isHuman)) {
+        for (const human of humans) {
+            const relation = getDiplomacyRelation(ai.id, human.id);
+            if (!relation || relation.status === "war" || time < relation.nextDecisionAt) continue;
+            const chance = Math.max(0.06, Math.min(0.72, relation.aiAggression + (55 - relation.mood) / 240));
+            if (Math.random() < chance) {
+                changed = declareWar(ai.id, human.id, "der Frieden ist zerbrochen") || changed;
+            } else {
+                relation.nextDecisionAt = time + 45 + Math.random() * 100;
+            }
         }
     }
     return changed;

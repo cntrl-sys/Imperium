@@ -147,7 +147,7 @@ export async function joinPublicLobby(lobbyId) {
 export async function listPublicLobbies() {
     const client = await requireClient();
     const { data, error } = await client.from("lobbies")
-        .select("id,title,host_id,map_id,opponent_count,is_public,status,created_at")
+        .select("id,title,host_profile_id,map_id,opponent_count,is_public,status,created_at")
         .eq("is_public", true)
         .eq("status", "waiting")
         .order("created_at", { ascending: false })
@@ -159,7 +159,7 @@ export async function listPublicLobbies() {
 export async function getLobby(lobbyId) {
     const client = await requireClient();
     const { data, error } = await client.from("lobbies")
-        .select("id,title,host_id,map_id,opponent_count,is_public,status,created_at")
+        .select("id,title,host_profile_id,map_id,opponent_count,is_public,status,created_at")
         .eq("id", lobbyId)
         .single();
     if (error) throw error;
@@ -206,9 +206,10 @@ export async function subscribeToLobby(lobbyId, { onChange, onBroadcast, onStatu
         .on("postgres_changes", { event: "*", schema: "public", table: "lobby_invites", filter: `lobby_id=eq.${lobbyId}` }, onChange || (() => {}))
         .on("broadcast", { event: "game-state" }, ({ payload }) => onBroadcast?.("game-state", payload))
         .on("broadcast", { event: "game-command" }, ({ payload }) => onBroadcast?.("game-command", payload))
-        .on("presence", { event: "sync" }, () => onBroadcast?.("presence", channel.presenceState()))
-        .subscribe(onStatus);
-    await channel.track({ user_id: user.id, online_at: new Date().toISOString() });
+        .on("presence", { event: "sync" }, () => onBroadcast?.("presence", channel.presenceState()));
+    await subscribeChannel(channel, onStatus);
+    const presenceStatus = await channel.track({ user_id: user.id, online_at: new Date().toISOString() });
+    if (presenceStatus !== "ok") throw new Error("Der Lobby-Anwesenheitsstatus konnte nicht aktiviert werden.");
     return {
         channel,
         send: (event, payload) => channel.send({ type: "broadcast", event, payload }),
@@ -221,6 +222,16 @@ export async function startLobby(lobbyId) {
     const { data, error } = await client.rpc("start_lobby", { p_lobby_id: lobbyId });
     if (error) throw error;
     return data;
+}
+
+export async function finishLobbyMatch(lobbyId, winnerProfileId) {
+    const client = await requireClient();
+    const { data, error } = await client.rpc("finish_lobby_match", {
+        p_lobby_id: lobbyId,
+        p_winner_id: winnerProfileId || null
+    });
+    if (error) throw error;
+    return Boolean(data);
 }
 
 export async function recordSoloGameResult({ gameId, won, mapId, nationId }) {
@@ -252,4 +263,21 @@ async function requireClient() {
     const client = await getSupabase();
     if (!client) throw new Error("Onlinefunktionen sind noch nicht mit Supabase verbunden.");
     return client;
+}
+
+function subscribeChannel(channel, onStatus) {
+    return new Promise((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error("Realtime-Verbindung zur Lobby ist abgelaufen.")), 12000);
+        const checkStatus = (status, error) => {
+            onStatus?.(status, error);
+            if (status === "SUBSCRIBED") {
+                window.clearTimeout(timeout);
+                resolve();
+            } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status)) {
+                window.clearTimeout(timeout);
+                reject(error || new Error("Realtime-Verbindung zur Lobby fehlgeschlagen."));
+            }
+        };
+        channel.subscribe(checkStatus);
+    });
 }

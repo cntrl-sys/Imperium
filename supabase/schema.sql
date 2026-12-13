@@ -450,9 +450,9 @@ begin
     if not (select private.is_lobby_host(p_lobby_id)) then raise exception 'Nur der Lobby-Host kann das Ergebnis speichern'; end if;
     select * into v_lobby from public.lobbies where id = p_lobby_id and status = 'running' for update;
     if not found then raise exception 'Diese Partie läuft nicht'; end if;
-    if not exists (select 1 from public.lobby_players where lobby_id = p_lobby_id and profile_id = p_winner_id) then raise exception 'Sieger gehört nicht zu dieser Lobby'; end if;
+    if p_winner_id is not null and not exists (select 1 from public.lobby_players where lobby_id = p_lobby_id and profile_id = p_winner_id) then raise exception 'Sieger gehört nicht zu dieser Lobby'; end if;
     for v_player in select lp.profile_id, lp.nation_id from public.lobby_players lp where lp.lobby_id = p_lobby_id loop
-        v_won := v_player.profile_id = p_winner_id;
+        v_won := p_winner_id is not null and v_player.profile_id = p_winner_id;
         v_xp := case when v_won then 100 else 25 end;
         insert into public.game_results (game_id, lobby_id, profile_id, map_id, nation_id, won, xp_awarded)
         values (p_lobby_id, p_lobby_id, v_player.profile_id, v_lobby.map_id, v_player.nation_id, v_won, v_xp)
