@@ -59,6 +59,79 @@ export function proposeTrade(fromOwner, toOwner, offer, request) {
     return { ok: true, approved: true, reason: "Das Reich nimmt den Handel an." };
 }
 
+export function createAITradeOffer(fromOwner, toOwner, offer, request) {
+    const from = getPlayerById(fromOwner);
+    const to = getPlayerById(toOwner);
+    if (!from || !to || from.isHuman || !to.isHuman || areAtWar(fromOwner, toOwner)) return null;
+    match.aiTradeOffers ||= [];
+    if (match.aiTradeOffers.some((entry) => entry.status === "pending" && entry.toOwner === toOwner)) return null;
+    if (!validTradeLine(offer) || !validTradeLine(request) ||
+        (from.resources[offer.resource] || 0) < offer.amount ||
+        (to.resources[request.resource] || 0) < request.amount) return null;
+    if (tradeExceedsCapacity(fromOwner, toOwner, from, to, offer, request)) return null;
+
+    const trade = {
+        id: `ai-trade-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        fromOwner, toOwner, offer: { ...offer }, request: { ...request },
+        createdAt: match.elapsedSeconds || 0, status: "pending"
+    };
+    match.aiTradeOffers.push(trade);
+    if (match.aiTradeOffers.length > 20) match.aiTradeOffers.splice(0, match.aiTradeOffers.length - 20);
+    recordEvent(`${getRealmName(fromOwner)} bietet dir Handel an.`, "diplomacy");
+    return trade;
+}
+
+export function respondToAITradeOffer(offerId, accept) {
+    const trade = (match.aiTradeOffers || []).find((entry) => entry.id === offerId && entry.status === "pending" && entry.toOwner === "player");
+    if (!trade) return { ok: false, reason: "Dieses Handelsangebot ist nicht mehr verfügbar." };
+    const from = getPlayerById(trade.fromOwner);
+    const to = getPlayerById(trade.toOwner);
+    if (!from || !to || areAtWar(trade.fromOwner, trade.toOwner)) {
+        trade.status = "expired";
+        return { ok: false, reason: "Das Angebot ist durch den Kriegszustand verfallen." };
+    }
+    if (!accept) {
+        trade.status = "declined";
+        changeDiplomacyMood(trade.toOwner, trade.fromOwner, -1);
+        recordEvent(`Du lehnst das Handelsangebot von ${getRealmName(trade.fromOwner)} ab.`, "diplomacy");
+        return { ok: true, reason: "Handelsangebot abgelehnt." };
+    }
+    if ((from.resources[trade.offer.resource] || 0) < trade.offer.amount ||
+        (to.resources[trade.request.resource] || 0) < trade.request.amount) {
+        trade.status = "expired";
+        return { ok: false, reason: "Die Vorräte haben sich geändert; das Angebot ist abgelaufen." };
+    }
+    if (tradeExceedsCapacity(trade.fromOwner, trade.toOwner, from, to, trade.offer, trade.request)) {
+        trade.status = "expired";
+        return { ok: false, reason: "Für die Lieferung ist nicht mehr genug Lagerraum frei." };
+    }
+    from.resources[trade.offer.resource] -= trade.offer.amount;
+    to.resources[trade.offer.resource] = (to.resources[trade.offer.resource] || 0) + trade.offer.amount;
+    to.resources[trade.request.resource] -= trade.request.amount;
+    from.resources[trade.request.resource] = (from.resources[trade.request.resource] || 0) + trade.request.amount;
+    trade.status = "accepted";
+    changeDiplomacyMood(trade.toOwner, trade.fromOwner, 5);
+    recordEvent(`Du handelst mit ${getRealmName(trade.fromOwner)}: ${trade.offer.amount} ${RESOURCE_LABELS[trade.offer.resource]} gegen ${trade.request.amount} ${RESOURCE_LABELS[trade.request.resource]}.`, "diplomacy");
+    return { ok: true, reason: "Handel angenommen." };
+}
+
+function fromAfterTrade(player, offer, request) {
+    return request.resource === offer.resource
+        ? (player.resources[request.resource] || 0) - offer.amount + request.amount
+        : (player.resources[request.resource] || 0) + request.amount;
+}
+
+function toAfterTrade(player, offer, request) {
+    return offer.resource === request.resource
+        ? (player.resources[offer.resource] || 0) - request.amount + offer.amount
+        : (player.resources[offer.resource] || 0) + offer.amount;
+}
+
+function tradeExceedsCapacity(fromOwner, toOwner, from, to, offer, request) {
+    return (request.resource !== "gold" && fromAfterTrade(from, offer, request) > getResourceCapacity(fromOwner)) ||
+        (offer.resource !== "gold" && toAfterTrade(to, offer, request) > getResourceCapacity(toOwner));
+}
+
 function validTradeLine(line) {
     return line && Object.hasOwn(RESOURCE_VALUES, line.resource) && Number.isInteger(line.amount) && line.amount > 0;
 }

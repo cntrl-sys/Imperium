@@ -7,6 +7,8 @@ import { collectWorkerResources } from "./units.js";
 import { isGameOver } from "./capitals.js";
 import { getRealmName, recordEvent } from "./events.js";
 import { getResearchBonus } from "./research.js";
+import { getBuildingsByOwner } from "./buildings.js";
+import { getBuildingTypeById } from "../data/structureTypes.js";
 
 const GOLD_PER_TURN = 25;
 
@@ -16,7 +18,8 @@ export function advanceRealtimeEconomy() {
     if (isGameOver()) return true;
     match.turn += 1;
     match.players.forEach((player) => {
-        player.resources.gold += (player.goldPerTurn || GOLD_PER_TURN) + getResearchBonus(player.id, "goldPerTurn");
+        const townIncome = getBuildingsByOwner(player.id).reduce((total, town) => total + (getBuildingTypeById(town.typeId)?.goldPerTurnBonus || 0), 0);
+        player.resources.gold += (player.goldPerTurn || GOLD_PER_TURN) + getResearchBonus(player.id, "goldPerTurn") + townIncome;
     });
     const harvested = collectWorkerResources();
     for (const item of harvested) {

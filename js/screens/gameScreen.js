@@ -15,11 +15,11 @@ import { canAttack, attack } from "../game/combat.js";
 import { advanceRealtimeEconomy } from "../game/turns.js";
 import { runBotTurn } from "../ai/bot.js";
 import { resetActionsForNewTurn } from "../game/units.js";
-import { proposeTrade } from "../game/trade.js";
+import { proposeTrade, respondToAITradeOffer } from "../game/trade.js";
 import { recordEvent } from "../game/events.js";
 import { restoreSavedMatch, saveCurrentMatch, clearSavedGame } from "../game/savegame.js";
-import { buildingTypes } from "../data/structureTypes.js";
-import { constructBuilding, getBuildableTiles, getBuildingAt, getResourceCapacity } from "../game/buildings.js";
+import { buildingTypes, getBuildingTypeById } from "../data/structureTypes.js";
+import { constructBuilding, getBuildableTiles, getBuildingAt, getResourceCapacity, getBuildingsByOwner } from "../game/buildings.js";
 import { attackBuilding, canAttackBuilding } from "../game/combat.js";
 import { tickAnimation } from "../render/spriteAnimation.js";
 import { applySpriteToElement } from "../render/spriteRenderer.js";
@@ -34,6 +34,7 @@ import { advanceWorkerResourceOrders, assignWorkerResource } from "../game/worke
 import * as online from "../services/onlineService.js";
 import { prepareOnlineMatch, connectOnlineGame, disconnectOnlineGame, isOnlineGuest, sendOnlineCommand, canonicalOwner } from "../game/multiplayer.js";
 import { finishTutorial } from "../game/tutorial.js";
+import { getTrainingPopulation, getStrategyForPolicy } from "../ai/training.js";
 
 const TILE_SIZE = 64;
 
@@ -64,17 +65,32 @@ export function renderGameScreen(root, navState) {
     stopAnimationLoop();
     const onlineGame = Boolean(navState.onlineLobbyId && navState.onlineRole && navState.onlinePlayers?.length);
     const tutorialGame = Boolean(navState.tutorialMode && !onlineGame);
+    const aiTrainingGame = Boolean(navState.aiTrainingMode && !onlineGame);
 
-    if (tutorialGame) {
+    if (aiTrainingGame) {
+        initMatch("rome", navState.aiTrainingMapId || "bergpass", { opponentCount: 3, aiTraining: true });
+        const population = getTrainingPopulation();
+        match.players.forEach((player, index) => {
+            const agent = population.agents[index];
+            player.isHuman = false;
+            player.trainingAgentId = agent.id;
+            player.trainingName = agent.name;
+            player.aiPolicy = { ...agent.policy };
+            player.aiStrategy = getStrategyForPolicy(agent.policy);
+        });
+        match.aiTrainingMode = true;
+    } else if (tutorialGame) {
         initMatch("rome", "goldene-ebene", { opponentCount: 1, tutorial: true });
     } else if (onlineGame) {
         initMatch(navState.selectedNationId, navState.selectedMapId, { opponentCount: navState.selectedOpponentCount });
+        applyTrainedPolicies();
         prepareOnlineMatch(navState);
     } else if (navState.resumeSavedGame) {
         if (!restoreSavedMatch()) initMatch(navState.selectedNationId, navState.selectedMapId, { opponentCount: navState.selectedOpponentCount });
         navState.resumeSavedGame = false;
     } else {
         initMatch(navState.selectedNationId, navState.selectedMapId, { opponentCount: navState.selectedOpponentCount });
+        applyTrainedPolicies();
         const nation = getNationById(getPlayerById("player").nationId);
         recordEvent(`${nation?.name || "Dein Reich"} beginnt eine Kampagne auf ${match.map.name}.`, "info");
         saveCurrentMatch();
@@ -83,6 +99,7 @@ export function renderGameScreen(root, navState) {
 
     const screen = document.createElement("div");
     screen.className = "screen game-screen game-screen--active";
+    if (aiTrainingGame) screen.classList.add("game-screen--spectator");
 
     const playerNation = getNationById(getPlayerById("player").nationId);
     if (playerNation) {
@@ -100,6 +117,7 @@ export function renderGameScreen(root, navState) {
             <div class="hud-top__stat hud-top__stat--materials" data-stat="materials"></div>
             <div class="hud-top__stat" data-stat="opponents" title="Erobere alle gegnerischen Hauptstädte">Ziel: ${match.players.length - 1} Hauptstädte</div>
         </header>
+        ${aiTrainingGame ? `<aside class="ai-spectator-panel"><span class="online-card__eyebrow">LIVE · Generation ${getTrainingPopulation().generation}</span><div data-training-scoreboard></div></aside>` : ""}
 
         <div class="map-viewport">
             <div class="map-board"></div>
@@ -118,8 +136,10 @@ export function renderGameScreen(root, navState) {
             <button class="btn btn--hud" data-action="toggle-relations">Beziehungen</button>
         </div>
         <div class="game-controls-hint">Truppen sammeln · mindestens 3 Kämpfer belagern Hauptstädte · Jäger erkunden weiter</div>
-        <div class="hud-bottom-right"><span class="realtime-indicator"><i></i> ${onlineGame ? "Verbinde Mehrspieler …" : "Echtzeit"}</span><button class="btn btn--hud game-menu-button" data-action="open-game-menu">Menü</button></div>
+        <div class="hud-bottom-right"><span class="realtime-indicator"><i></i> ${onlineGame ? "Verbinde Mehrspieler …" : "Echtzeit"}</span>${onlineGame ? "" : `<button class="btn btn--hud" data-action="toggle-pause">Pause</button>`}<button class="btn btn--hud game-menu-button" data-action="open-game-menu">Menü</button></div>
         <div class="online-sync-overlay" ${onlineGame && navState.onlineRole === "guest" ? "" : "hidden"}><span>Gemeinsame Partie wird synchronisiert …</span></div>
+
+        ${onlineGame ? "" : `<div class="game-paused-overlay" hidden><section class="game-paused-overlay__panel" role="dialog" aria-modal="true" aria-labelledby="game-paused-title"><h2 id="game-paused-title">Spiel pausiert</h2><p>Spielzeit, Kämpfe und Rohstoffproduktion stehen still.</p><button class="btn btn--seal" data-action="resume-paused-game">Fortsetzen</button></section></div>`}
 
         ${tutorialGame ? `<aside class="tutorial-guide" aria-live="polite">
             <div class="tutorial-guide__eyebrow" data-tutorial-count></div>
@@ -223,10 +243,21 @@ export function renderGameScreen(root, navState) {
 
         <div class="game-message" hidden></div>
 
+        <aside class="ai-trade-notice" hidden role="status" aria-live="polite">
+            <div class="ai-trade-notice__eyebrow">Diplomatische Nachricht</div>
+            <h2 data-ai-trade-title></h2>
+            <p data-ai-trade-copy></p>
+            <div class="ai-trade-notice__actions">
+                <button class="btn btn--seal" data-action="accept-ai-trade">Annehmen</button>
+                <button class="btn btn--hud" data-action="decline-ai-trade">Ablehnen</button>
+            </div>
+        </aside>
+
         <div class="game-over-screen" hidden>
             <div class="game-over-screen__panel">
                 <h1 class="game-over-screen__title"></h1>
                 <p class="game-over-screen__profile-status" aria-live="polite"></p>
+                <button class="btn btn--seal" data-action="next-training-round" hidden>Nächste Trainingsrunde</button>
                 <button class="btn" data-action="back-to-start">Zurück zum Hauptmenü</button>
             </div>
         </div>
@@ -235,6 +266,7 @@ export function renderGameScreen(root, navState) {
     root.appendChild(screen);
 
     const boardEl = screen.querySelector(".map-board");
+    if (aiTrainingGame) screen.querySelector(".map-board").addEventListener("click", (event) => event.stopImmediatePropagation(), true);
     const turnEl = screen.querySelector('[data-stat="turn"]');
     const goldEl = screen.querySelector('[data-stat="gold"]');
     const materialsEl = screen.querySelector('[data-stat="materials"]');
@@ -260,8 +292,10 @@ export function renderGameScreen(root, navState) {
     const controlsHint = screen.querySelector(".game-controls-hint");
     let pendingBuildingType = null;
     const messageEl = screen.querySelector(".game-message");
+    const aiTradeNotice = screen.querySelector(".ai-trade-notice");
     const gameOverEl = screen.querySelector(".game-over-screen");
     const gameMenuEl = screen.querySelector(".game-menu-overlay");
+    const pauseOverlay = screen.querySelector(".game-paused-overlay");
     const minimap = screen.querySelector(".map-minimap");
     const minimapCanvas = minimap.querySelector("canvas");
     const minimapContext = minimapCanvas.getContext("2d");
@@ -604,6 +638,19 @@ export function renderGameScreen(root, navState) {
         if (!relationsPanel.hidden) renderMoodBoard(relationsBoard);
     });
 
+    const answerAITrade = (accept) => {
+        const offerId = aiTradeNotice.querySelector('[data-action="accept-ai-trade"]').dataset.offerId;
+        const result = respondToAITradeOffer(offerId, accept);
+        showMessage(messageEl, result.reason);
+        renderAITradeNotice(screen);
+        renderChronicle(chronicleList);
+        updateHud(turnEl, goldEl, opponentsEl, materialsEl);
+        saveCurrentMatch();
+    };
+    aiTradeNotice.querySelector('[data-action="accept-ai-trade"]').addEventListener("click", () => answerAITrade(true));
+    aiTradeNotice.querySelector('[data-action="decline-ai-trade"]').addEventListener("click", () => answerAITrade(false));
+    renderAITradeNotice(screen);
+
     unitsGrid.addEventListener("click", (event) => {
         const card = event.target.closest(".unit-card");
         if (!card) return;
@@ -624,6 +671,8 @@ export function renderGameScreen(root, navState) {
 
     const leaveCurrentGame = () => {
         if (gameState.tutorialMode) finishTutorial();
+        match.paused = false;
+        gameState.aiTrainingMode = false;
         stopAnimationLoop();
         window.clearTimeout(onlineSyncTimeout);
         onlineSyncTimeout = null;
@@ -636,8 +685,11 @@ export function renderGameScreen(root, navState) {
     };
 
     screen.querySelector('[data-action="open-game-menu"]').addEventListener("click", () => { gameMenuEl.hidden = false; });
-    screen.querySelector('[data-action="resume-game"]').addEventListener("click", () => { gameMenuEl.hidden = true; });
+    screen.querySelector('[data-action="resume-game"]').addEventListener("click", () => { gameMenuEl.hidden = true; setGamePaused(false); });
+    screen.querySelector('[data-action="toggle-pause"]')?.addEventListener("click", () => setGamePaused(!match.paused));
+    screen.querySelector('[data-action="resume-paused-game"]')?.addEventListener("click", () => setGamePaused(false));
     screen.querySelector('[data-action="leave-game"]').addEventListener("click", () => {
+        if (match.aiTrainingMode) { leaveCurrentGame(); return; }
         if (match.online) {
             leaveCurrentGame();
             return;
@@ -650,8 +702,38 @@ export function renderGameScreen(root, navState) {
         showGameOver(gameOverEl);
         clearSavedGame();
     });
+    screen.querySelector('[data-action="next-training-round"]').addEventListener("click", () => {
+        gameState.aiTrainingMode = true;
+        gameState.aiTrainingMapId = match.map.id;
+        changeScreen("game");
+    });
     screen.querySelector('[data-action="main-menu"]')?.addEventListener("click", leaveCurrentGame);
     screen.querySelector('[data-action="back-to-start"]').addEventListener("click", leaveCurrentGame);
+
+    function setGamePaused(paused) {
+        const shouldPause = Boolean(paused && !match.online);
+        if (shouldPause && !match.paused) {
+            match.pauseStartedAt = Date.now();
+            match.pauseStartedPerformanceAt = performance.now();
+        } else if (!shouldPause && match.paused) {
+            const wallDuration = Math.max(0, Date.now() - (match.pauseStartedAt || Date.now()));
+            const clockDuration = Math.max(0, performance.now() - (match.pauseStartedPerformanceAt || performance.now()));
+            for (const entity of [...match.units, ...match.buildings]) {
+                for (const key of ["nextAttackAt", "nextShotAt", "transportReadyAt"]) {
+                    if (entity[key]) entity[key] += wallDuration;
+                }
+                for (const key of ["nextMoveAt", "resourceCheckAt"]) {
+                    if (entity[key]) entity[key] += clockDuration;
+                }
+            }
+            match.pauseStartedAt = null;
+            match.pauseStartedPerformanceAt = null;
+        }
+        match.paused = shouldPause;
+        if (pauseOverlay) pauseOverlay.hidden = !match.paused;
+        const pauseButton = screen.querySelector('[data-action="toggle-pause"]');
+        if (pauseButton) pauseButton.textContent = match.paused ? "Fortsetzen" : "Pause";
+    }
 
     startAnimationLoop(boardEl, tutorialController);
     if (onlineGame) {
@@ -732,6 +814,11 @@ function buildBoardTiles(boardEl) {
 }
 
 function drawFogOfWar(canvas) {
+    if (match.aiTrainingMode) {
+        const context = canvas.getContext("2d");
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        return;
+    }
     const source = document.createElement("canvas");
     source.width = match.map.width * 2;
     source.height = match.map.height * 2;
@@ -1631,7 +1718,8 @@ function updateHud(turnEl, goldEl, opponentsEl, materialsEl) {
     turnEl.textContent = `Spielzeit ${formatTime(seconds)}`;
     const goldWorkers = match.units.filter((unit) => unit.owner === "player" && getUnitTypeById(unit.typeId)?.canGather &&
         match.tiles[unit.y]?.[unit.x]?.resource === "gold" && match.tiles[unit.y][unit.x].resourceAmount > 0);
-    const goldIncome = (getPlayerById("player").goldPerTurn || 25) + getResearchBonus("player", "goldPerTurn") + goldWorkers.reduce((total, worker) => total + (worker.academyTrained ? 12 : GOLD_PER_DEPOSIT_HARVEST), 0);
+    const townIncome = getBuildingsByOwner("player").reduce((total, town) => total + (getBuildingTypeById(town.typeId)?.goldPerTurnBonus || 0), 0);
+    const goldIncome = (getPlayerById("player").goldPerTurn || 25) + getResearchBonus("player", "goldPerTurn") + townIncome + goldWorkers.reduce((total, worker) => total + (worker.academyTrained ? 12 : GOLD_PER_DEPOSIT_HARVEST), 0);
     goldEl.textContent = `Gold: ${getPlayerById("player").resources.gold} · +${goldIncome}/10 s`;
     goldEl.title = `Grundeinkommen plus Forschung${goldWorkers.length ? ` und ${goldWorkers.length} Arbeiter auf Goldadern` : ""}. Ausgebildete Arbeiter sammeln 12 Gold, andere 8 je Erntetakt.`;
     const remaining = match.capitals.filter((capital) => capital.owner !== "player" && !capital.destroyed).length;
@@ -1642,6 +1730,22 @@ function updateHud(turnEl, goldEl, opponentsEl, materialsEl) {
     materialsEl.title = `Lagerraum pro Rohstoff: ${capacity}. Lagerhäuser erweitern den Vorrat.`;
     const idleEl = document.querySelector('[data-stat="idle-workers"]');
     if (idleEl) idleEl.textContent = `Arbeiter untätig: ${match.units.filter((unit) => unit.owner === "player" && unit.typeId === "worker" && unit.idle).length}`;
+}
+
+function renderAITradeNotice(screen) {
+    const notice = screen?.querySelector(".ai-trade-notice");
+    if (!notice) return;
+    const offer = (match.aiTradeOffers || []).find((entry) => entry.status === "pending" && entry.toOwner === "player");
+    if (!offer || match.online) {
+        notice.hidden = true;
+        return;
+    }
+    const nation = getNationById(getPlayerById(offer.fromOwner)?.nationId);
+    const labels = { gold: "Gold", wood: "Holz", stone: "Stein", wheat: "Getreide" };
+    notice.querySelector("[data-ai-trade-title]").textContent = `Handelsangebot aus ${nation?.name || "einem Nachbarreich"}`;
+    notice.querySelector("[data-ai-trade-copy]").textContent = `${offer.offer.amount} ${labels[offer.offer.resource]} gegen ${offer.request.amount} ${labels[offer.request.resource]}.`;
+    notice.querySelector('[data-action="accept-ai-trade"]').dataset.offerId = offer.id;
+    notice.hidden = false;
 }
 
 const PLAYER_COLORS = ["#4bb7ff", "#f04444", "#f3c642", "#49d17d", "#c779ff", "#ff8b38", "#58e0d1", "#f06faf", "#d2d7de"];
@@ -1731,15 +1835,44 @@ function showMessage(messageEl, text) {
 function showGameOver(gameOverEl) {
     stopAnimationLoop();
     const title = gameOverEl.querySelector(".game-over-screen__title");
-    title.textContent = match.gameOver === "win" ? "SIEG" : "NIEDERLAGE";
+    title.textContent = match.aiTrainingMode ? "TRAININGSRUNDE BEENDET" : match.gameOver === "win" ? "SIEG" : "NIEDERLAGE";
     gameOverEl.classList.toggle("game-over-screen--win", match.gameOver === "win");
     gameOverEl.classList.toggle("game-over-screen--lose", match.gameOver === "lose");
     gameOverEl.hidden = false;
+    const trainingButton = gameOverEl.querySelector('[data-action="next-training-round"]');
+    if (trainingButton) trainingButton.hidden = !match.aiTrainingMode;
+    if (match.aiTrainingMode) {
+        const winner = match.players.find((player) => player.id === match.winnerId);
+        gameOverEl.querySelector(".game-over-screen__profile-status").textContent = `${winner?.trainingName || "Eine KI"} gewinnt · Generation ${match.trainingResult?.completedGeneration || "?"} ausgewertet · Generation ${match.trainingResult?.nextGeneration || "?"} bereit`;
+        return;
+    }
     recordCompletedMatch(gameOverEl);
 }
 
+function renderTrainingScoreboard(container) {
+    if (!container) return;
+    container.innerHTML = match.players.map((player) => {
+        const capitalAlive = match.capitals.some((capital) => capital.owner === player.id && !capital.destroyed);
+        const army = match.units.filter((unit) => unit.owner === player.id).length;
+        const buildings = match.buildings.filter((building) => building.owner === player.id && !building.destroyed).length;
+        const score = capitalAlive ? "Im Spiel" : "Ausgeschieden";
+        return `<div class="ai-spectator-row ${capitalAlive ? "" : "is-out"}"><span class="ai-spectator-row__color" style="--agent-color:${getOwnerColor(player.id)}"></span><b>${player.trainingName || player.nationId}</b><span>${score}</span><small>${army} Truppen · ${buildings} Gebäude</small></div>`;
+    }).join("");
+}
+
+function applyTrainedPolicies() {
+    const agents = [...getTrainingPopulation().agents].sort(() => Math.random() - 0.5);
+    match.players.filter((player) => !player.isHuman).forEach((player, index) => {
+        const agent = agents[index % agents.length];
+        player.trainingAgentId = agent.id;
+        player.trainingName = agent.name;
+        player.aiPolicy = { ...agent.policy };
+        player.aiStrategy = getStrategyForPolicy(agent.policy);
+    });
+}
+
 function recordCompletedMatch(gameOverEl) {
-    if (match.resultRecorded || match.tutorialMode || !match.map?.id) return;
+    if (match.resultRecorded || match.tutorialMode || match.aiTrainingMode || !match.map?.id) return;
     match.resultRecorded = true;
     saveCurrentMatch();
     const status = gameOverEl.querySelector(".game-over-screen__profile-status");
@@ -1794,6 +1927,10 @@ function startAnimationLoop(boardEl, tutorialController = null) {
     const step = (time) => {
         const dt = Math.min(100, time - lastFrameTime);
         lastFrameTime = time;
+        if (match.paused && !match.online) {
+            animationLoopHandle = window.requestAnimationFrame(step);
+            return;
+        }
         tutorialController?.update();
         const remoteGuest = isOnlineGuest();
         if (!remoteGuest && !match.gameOver) match.elapsedSeconds = (match.elapsedSeconds || 0) + dt / 1000;
@@ -1895,9 +2032,11 @@ function startAnimationLoop(boardEl, tutorialController = null) {
             if (!researchPanel.hidden) renderResearchPanel(researchPanel.querySelector(".research-panel__grid"));
             const academyPanel = screen.querySelector(".academy-panel");
             if (!academyPanel.hidden) renderAcademyPanel(academyPanel.querySelector(".academy-panel__grid"));
+            renderAITradeNotice(screen);
             const mapViewport = screen.querySelector(".map-viewport");
             const mapCanvas = screen.querySelector(".map-minimap canvas");
             drawMinimap(mapCanvas.getContext("2d"), mapViewport, mapCanvas);
+            if (match.aiTrainingMode) renderTrainingScoreboard(screen.querySelector("[data-training-scoreboard]"));
         }
         saveElapsed += dt;
         if (saveElapsed >= 5000) {

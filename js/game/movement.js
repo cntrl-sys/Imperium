@@ -85,7 +85,8 @@ export function advanceMoveOrders(now, stepCallback) {
     const moving = match.units.filter((unit) => unit.moveOrder).sort((a, b) => a.id.localeCompare(b.id));
     for (const unit of moving) {
         const remotelyControlled = match.online?.humanOwners?.includes(unit.owner);
-        if (unit.owner !== "player" && !remotelyControlled && !areAtWar(unit.owner, "player")) {
+        const peacefulWorkerTask = unit.typeId === "worker";
+        if (unit.owner !== "player" && !remotelyControlled && !peacefulWorkerTask && !areAtWar(unit.owner, "player")) {
             unit.moveOrder = null;
             continue;
         }

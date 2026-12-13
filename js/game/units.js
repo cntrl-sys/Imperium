@@ -80,7 +80,7 @@ function findSpawnSpot(ownerId, capital, unitType) {
     const port = getPortByOwner(ownerId);
     const origins = unitType.category === "ship" && port
         ? [port]
-        : [...getBuildingsByOwner(ownerId).filter((building) => building.typeId === "barracks"), capital];
+        : [...getBuildingsByOwner(ownerId).filter((building) => ["barracks", "town"].includes(building.typeId)), capital];
     for (const origin of origins) {
         if (unitType.category !== "ship" && origin === capital && !getUnitAt(capital.x, capital.y)) {
             return { x: capital.x, y: capital.y };

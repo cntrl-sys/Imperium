@@ -62,10 +62,12 @@ export function updateVision(owner = "player") {
 }
 
 export function isVisibleToPlayer(x, y) {
+    if (match.aiTrainingMode) return true;
     return Boolean(match.visibility?.player?.visible?.[y]?.[x]);
 }
 
 export function isExploredByPlayer(x, y) {
+    if (match.aiTrainingMode) return true;
     return Boolean(match.visibility?.player?.explored?.[y]?.[x]);
 }
 

@@ -174,7 +174,7 @@ export function getMapSpawns(mapId, options = {}) {
     const illustratedPlayer = illustratedStarts?.[0]?.capital;
     const enemyCapitals = illustratedStarts
         ? illustratedStarts.slice(1, opponentCount + 1).map((start) => start.capital)
-        : archipelago?.enemies || getEnemyCapitals(map.opponents, width, height);
+        : archipelago?.enemies || getEnemyCapitals(opponentCount, width, height);
     const selectedPlayerCapital = illustratedPlayer || playerCapital;
     const rawSpawns = [
         {

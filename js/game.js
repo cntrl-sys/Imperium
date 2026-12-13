@@ -12,6 +12,8 @@ export const gameState = {
     selectedOpponentCount: null,
     resumeSavedGame: false,
     tutorialMode: false,
+    aiTrainingMode: false,
+    aiTrainingMapId: "bergpass",
     pendingInvite: null,
     onlineLobbyId: null,
     onlineInviteCode: null,

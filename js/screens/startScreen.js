@@ -18,6 +18,7 @@ export function renderStartScreen(root) {
                 <button class="start-menu__item" data-action="continue-game">Spiel fortsetzen</button>
                 <button class="start-menu__item" data-action="new-game">Neues Spiel</button>
                 <button class="start-menu__item" data-action="online">Profil &amp; Online-Spiel</button>
+                <button class="start-menu__item" data-action="ai-lab">KI-Labor</button>
                 <button class="start-menu__item" data-action="tutorial">Tutorial spielen</button>
                 <span class="start-menu__divider"></span>
                 <button class="start-menu__item start-menu__item--small" data-action="export-save">Spielstand exportieren</button>
@@ -82,9 +83,11 @@ export function renderStartScreen(root) {
     screen.querySelector('[data-action="new-game"]').addEventListener("click", () => {
         gameState.resumeSavedGame = false;
         gameState.tutorialMode = false;
+        gameState.aiTrainingMode = false;
         changeScreen("nation");
     });
     screen.querySelector('[data-action="online"]').addEventListener("click", () => changeScreen("online"));
+    screen.querySelector('[data-action="ai-lab"]').addEventListener("click", () => changeScreen("ai-lab"));
     screen.querySelector('[data-action="tutorial"]').addEventListener("click", startTutorial);
     screen.querySelector('[data-action="begin-tutorial"]').addEventListener("click", startTutorial);
     screen.querySelector('[data-action="later-tutorial"]').addEventListener("click", () => {

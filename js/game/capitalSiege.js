@@ -4,6 +4,7 @@ import { match } from "./gameState.js";
 import { getUnitTypeById } from "../data/units.js";
 import { getRealmName, recordEvent } from "./events.js";
 import { declareWar } from "./diplomacy.js";
+import { completeTrainingRound } from "../ai/training.js";
 
 const SIEGE_RADIUS = 2;
 const DEFENDER_RADIUS = 3;
@@ -54,7 +55,11 @@ function captureCapital(capital, attackerOwner) {
     if (capital.owner === "player") recordEvent("Deine Hauptstadt ist gefallen. Das Reich ist besiegt.", "defeat");
     const survivingCapitals = match.capitals.filter((entry) => !entry.destroyed);
     const remainingEnemies = survivingCapitals.filter((entry) => entry.owner !== "player");
-    if (!match.online && capital.owner === "player") {
+    if (match.aiTrainingMode && survivingCapitals.length <= 1) {
+        match.winnerId = survivingCapitals[0]?.owner || attackerOwner;
+        match.gameOver = "training";
+        match.trainingResult = completeTrainingRound(match);
+    } else if (!match.online && capital.owner === "player") {
         match.winnerId = attackerOwner;
         match.gameOver = "lose";
     } else if (!match.online && !remainingEnemies.length) {

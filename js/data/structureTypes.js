@@ -53,6 +53,15 @@ export const buildingTypes = [
         attackRange: 5,
         attackCooldown: 1600,
         vision: 6
+    },
+    {
+        id: "town",
+        name: "Außenstadt",
+        symbol: "🏛",
+        description: "Eine neue Siedlung im Reich. Erzeugt zusätzlich Gold und dient als Rekrutierungsplatz.",
+        health: 100,
+        cost: { gold: 220, wood: 18, stone: 12 },
+        goldPerTurnBonus: 18
     }
 ];
 
