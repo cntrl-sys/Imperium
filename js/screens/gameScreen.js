@@ -57,6 +57,7 @@ const FALLBACK_SYMBOLS = {
 
 let animationLoopHandle = null;
 let lastFrameTime = 0;
+let onlineSyncTimeout = null;
 
 export function renderGameScreen(root, navState) {
     stopAnimationLoop();
@@ -522,6 +523,8 @@ export function renderGameScreen(root, navState) {
 
     screen.querySelector('[data-action="back-to-start"]').addEventListener("click", () => {
         stopAnimationLoop();
+        window.clearTimeout(onlineSyncTimeout);
+        onlineSyncTimeout = null;
         if (match.online) void disconnectOnlineGame();
         gameState.onlineLobbyId = null; gameState.onlineInviteCode = null; gameState.onlineRole = null; gameState.onlineProfileId = null;
         gameState.onlinePlayers = []; gameState.onlineSeat = null;
@@ -532,18 +535,29 @@ export function renderGameScreen(root, navState) {
 
     startAnimationLoop(boardEl);
     if (onlineGame) {
+        window.clearTimeout(onlineSyncTimeout);
+        if (navState.onlineRole === "guest") {
+            onlineSyncTimeout = window.setTimeout(() => {
+                const overlay = screen.querySelector(".online-sync-overlay");
+                if (overlay && !overlay.hidden) overlay.textContent = "Noch kein Spielstand vom Host angekommen. Prüfe, ob der Host die Partie geöffnet hat und verbunden ist.";
+            }, 10000);
+        }
         void connectOnlineGame({
             onStatus: (status) => {
                 const indicator = screen.querySelector(".realtime-indicator");
                 if (indicator) indicator.innerHTML = `<i></i> ${status === "SUBSCRIBED" ? "Mehrspieler verbunden" : "Mehrspieler: " + status}`;
             },
-            onSnapshot: () => refreshFromOnlineSnapshot(screen, boardEl, minimapContext, viewport, minimapCanvas, chronicleList, gameOverEl)
+            onSnapshot: () => {
+                window.clearTimeout(onlineSyncTimeout);
+                onlineSyncTimeout = null;
+                refreshFromOnlineSnapshot(screen, boardEl, minimapContext, viewport, minimapCanvas, chronicleList, gameOverEl);
+            }
         }).catch((error) => {
             console.error("Mehrspieler-Verbindung fehlgeschlagen.", error);
             const indicator = screen.querySelector(".realtime-indicator");
-            if (indicator) indicator.textContent = "Mehrspieler-Verbindung unterbrochen";
+            if (indicator) indicator.textContent = "Mehrspieler-Verbindung fehlgeschlagen";
             const overlay = screen.querySelector(".online-sync-overlay");
-            if (overlay) overlay.textContent = "Verbindung unterbrochen · warte auf den Host …";
+            if (overlay) overlay.textContent = `Mehrspieler-Verbindung fehlgeschlagen: ${error?.message || "Echtzeitkanal nicht erreichbar."} · Zurück zum Start über die obere Menüschaltfläche.`;
         });
     }
     if (match.gameOver) showGameOver(gameOverEl);
