@@ -1,6 +1,7 @@
 // Datengetriebene Szenarien: Kartenbild, Größe, Gegnerzahl und Terrain.
 import { isGoldDeposit } from "./goldDeposits.js";
 import { SAPHIRMEER_WIDTH, SAPHIRMEER_HEIGHT, saphirmeerLandMask, saphirmeerFeatureMask, saphirmeerStarts } from "./saphirmeerTerrain.js";
+import { artworkTerrain, artworkIslandStarts } from "./mapArtworkTerrain.js";
 
 export const MAP_WIDTH = 42;
 export const MAP_HEIGHT = 28;
@@ -19,28 +20,28 @@ export const maps = [
     {
         id: "goldene-ebene",
         name: "Goldene Ebene",
-        image: "assets/maps/map-goldene-ebene.svg",
+        image: "assets/maps/map-goldene-ebene.png",
         description: "Offenes Kernland mit einem großen Binnenmeer und Raum für weite Feldzüge.",
         opponents: 2
     },
     {
         id: "nordmark",
         name: "Nordmark",
-        image: "assets/maps/map-nordmark.svg",
+        image: "assets/maps/map-nordmark.png",
         description: "Ein raues Grenzland, dessen Flussläufe den Vormarsch in enge Korridore lenken.",
         opponents: 2
     },
     {
         id: "wuestenpfad",
         name: "Wüstenpfad",
-        image: "assets/maps/map-wuestenpfad.svg",
+        image: "assets/maps/map-wuestenpfad.png",
         description: "Ein weiter Wüstenkorridor mit Oasen und langen Wegen zwischen den Reichen.",
         opponents: 3
     },
     {
         id: "inselarchipel",
         name: "Inselarchipel",
-        image: "assets/maps/map-inselarchipel.svg",
+        image: "assets/maps/map-inselarchipel.png",
         description: "Ein weitläufiges Inselmeer mit frei wählbaren Reichen, vielen neutralen Inseln und Diplomatie.",
         opponents: 4
     },
@@ -55,14 +56,14 @@ export const maps = [
     {
         id: "bergpass",
         name: "Bergpass",
-        image: "assets/maps/map-bergpass.svg",
+        image: "assets/maps/map-bergpass.png",
         description: "Ein schmaler Durchgang durch ein zerklüftetes Hochland mit mehreren Fronten.",
         opponents: 4
     },
     {
         id: "flussdelta",
         name: "Flussdelta",
-        image: "assets/maps/map-flussdelta.svg",
+        image: "assets/maps/map-flussdelta.png",
         description: "Ein verzweigtes Delta, dessen Flüsse drei Reiche voneinander trennen.",
         opponents: 3
     }
@@ -164,7 +165,10 @@ export function getMapSpawns(mapId, options = {}) {
     const map = getMapById(mapId);
     const { width, height } = getMapDimensions(mapId);
     const opponentCount = Math.max(1, Math.min(8, Number(options.opponentCount) || map.opponents));
-    const archipelago = mapId === "inselarchipel" ? getArchipelagoSpawns(opponentCount, width, height) : null;
+    const archipelago = mapId === "inselarchipel" ? {
+        player: artworkIslandStarts[0].capital,
+        enemies: artworkIslandStarts.slice(1, opponentCount + 1).map((start) => start.capital)
+    } : null;
     const illustratedStarts = mapId === "saphirmeer" ? saphirmeerStarts : null;
     const playerCapital = archipelago?.player || { x: Math.floor(width / 2), y: height - 5 };
     const illustratedPlayer = illustratedStarts?.[0]?.capital;
@@ -172,17 +176,93 @@ export function getMapSpawns(mapId, options = {}) {
         ? illustratedStarts.slice(1, opponentCount + 1).map((start) => start.capital)
         : archipelago?.enemies || getEnemyCapitals(map.opponents, width, height);
     const selectedPlayerCapital = illustratedPlayer || playerCapital;
-    return {
-        player: {
+    const rawSpawns = [
+        {
+            owner: "player",
             capital: selectedPlayerCapital,
-            port: illustratedStarts?.[0]?.port || getPort(selectedPlayerCapital, width, height, Boolean(archipelago))
+            port: illustratedStarts?.[0]?.port || (mapId === "inselarchipel" ? artworkIslandStarts[0].port : null) || getPort(selectedPlayerCapital, width, height, Boolean(archipelago))
         },
-        enemies: enemyCapitals.map((capital, index) => ({
+        ...enemyCapitals.map((capital, index) => ({
             owner: `enemy-${index + 1}`,
             capital,
-            port: illustratedStarts?.[index + 1]?.port || getPort(capital, width, height, Boolean(archipelago))
+            port: illustratedStarts?.[index + 1]?.port || (mapId === "inselarchipel" ? artworkIslandStarts[index + 1].port : null) || getPort(capital, width, height, Boolean(archipelago))
         }))
-    };
+    ];
+    const claimedCapitals = [];
+    const claimedPorts = [];
+    const spawns = rawSpawns.map((spawn) => {
+        const capital = nearestSpawnLand(mapId, spawn.capital, claimedCapitals, 5) || spawn.capital;
+        claimedCapitals.push(capital);
+        const port = findCoastalPort(mapId, capital, claimedPorts) || nearestSpawnLand(mapId, spawn.port, claimedPorts, 8) || capital;
+        claimedPorts.push(port);
+        return { ...spawn, capital, port };
+    });
+    return { player: spawns[0], enemies: spawns.slice(1) };
+}
+
+// Pick start locations from the same terrain mask that becomes the playable map.
+// This prevents a bad hand-authored coordinate from creating a land patch in the sea.
+function nearestSpawnLand(mapId, origin, claimed, maxRadius) {
+    const { width, height } = getMapDimensions(mapId);
+    for (let radius = 0; radius <= maxRadius; radius++) {
+        const candidates = [];
+        for (let y = Math.max(0, origin.y - radius); y <= Math.min(height - 1, origin.y + radius); y++) {
+            for (let x = Math.max(0, origin.x - radius); x <= Math.min(width - 1, origin.x + radius); x++) {
+                if (Math.max(Math.abs(x - origin.x), Math.abs(y - origin.y)) !== radius) continue;
+                if (!isBaseLand(mapId, x, y) || claimed.some((point) => point.x === x && point.y === y)) continue;
+                candidates.push({ x, y });
+            }
+        }
+        if (candidates.length) {
+            candidates.sort((a, b) => distanceTo(a, origin) - distanceTo(b, origin));
+            return candidates[0];
+        }
+    }
+    return null;
+}
+
+function findCoastalPort(mapId, capital, claimedPorts) {
+    const { width, height } = getMapDimensions(mapId);
+    const candidates = [];
+    for (let y = Math.max(0, capital.y - 12); y <= Math.min(height - 1, capital.y + 12); y++) {
+        for (let x = Math.max(0, capital.x - 12); x <= Math.min(width - 1, capital.x + 12); x++) {
+            if (!isBaseLand(mapId, x, y) || (x === capital.x && y === capital.y)) continue;
+            if (claimedPorts.some((point) => point.x === x && point.y === y)) continue;
+            if (!hasCardinalWater(mapId, x, y)) continue;
+            candidates.push({ x, y });
+        }
+    }
+    candidates.sort((a, b) => distanceTo(a, capital) - distanceTo(b, capital));
+    return candidates[0] || null;
+}
+
+function distanceTo(a, b) {
+    return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+}
+
+function isBaseLand(mapId, x, y) {
+    const { width, height } = getMapDimensions(mapId);
+    if (x < 0 || y < 0 || x >= width || y >= height) return false;
+    if (artworkTerrain[mapId]) return artworkTerrain[mapId].land[y]?.[x] === "#";
+    if (mapId === "saphirmeer") return saphirmeerLandMask[y]?.[x] === "#";
+    if (mapId === "inselarchipel") return artworkTerrain[mapId]?.land[y]?.[x] === "#";
+    if (x === 0 || y === 0 || x === width - 1 || y === height - 1) return false;
+    return baseWaterwayAt(mapId, x, y) !== "water";
+}
+
+function baseWaterwayAt(mapId, x, y) {
+    if (terrainPatterns[mapId]?.(x, y) === "water") return "water";
+    if (mapId === "goldene-ebene" && x >= 22 && y === Math.round(MAP_HEIGHT * 0.5 + (x - 22) * 0.16)) return "water";
+    if (mapId === "wuestenpfad" && ((x === 17 && y >= 8 && y <= 12) || (x === 30 && y >= 16 && y <= 20))) return "water";
+    return "land";
+}
+
+function hasCardinalWater(mapId, x, y) {
+    const { width, height } = getMapDimensions(mapId);
+    return [[0, -1], [1, 0], [0, 1], [-1, 0]].some(([dx, dy]) => {
+        const nx = x + dx, ny = y + dy;
+        return nx >= 0 && ny >= 0 && nx < width && ny < height && !isBaseLand(mapId, nx, ny);
+    });
 }
 
 export function generateMapTiles(mapId, options = {}) {
@@ -200,38 +280,48 @@ export function generateMapTiles(mapId, options = {}) {
     }
     const tiles = Array.from({ length: height }, (_, y) =>
         Array.from({ length: width }, (_, x) => {
-            const isBorder = x === 0 || y === 0 || x === width - 1 || y === height - 1;
-            const terrain = isBorder ? "water" : mapId === "inselarchipel"
-                ? (isArchipelagoLand(x, y, islands) ? "land" : "water")
+            const isBorder = !artworkTerrain[mapId] && mapId !== "saphirmeer" && (x === 0 || y === 0 || x === width - 1 || y === height - 1);
+            const terrain = isBorder ? "water" : artworkTerrain[mapId]
+                    ? (artworkTerrain[mapId].land[y][x] === "#" ? "land" : "water")
+                : mapId === "inselarchipel"
+                    ? (isArchipelagoLand(x, y, islands) ? "land" : "water")
                 : mapId === "saphirmeer"
                     ? (saphirmeerLandMask[y][x] === "#" ? "land" : "water")
                     : pattern(x, y);
             const illustratedFeatures = { f: "forest", h: "highland", d: "sand", p: "plain" };
             const feature = terrain !== "land" ? "water" : mapId === "saphirmeer"
                 ? illustratedFeatures[saphirmeerFeatureMask[y][x]] || "plain"
+                : artworkTerrain[mapId]
+                    ? illustratedFeatures[artworkTerrain[mapId].feature[y][x]] || "plain"
                 : featureFor(x, y, mapId);
             const resource = terrain === "land" ? resourceFor(feature, x, y, mapId) : null;
-            return { x, y, terrain, feature, resource, resourceAmount: resource === "gold" ? 8 : resource ? 4 : 0 };
+            return { x, y, terrain, feature, resource, resourceAmount: resource ? 30 : 0 };
         })
     );
 
     carveNavigableWaterways(tiles, mapId);
-    if (mapId !== "inselarchipel" && mapId !== "saphirmeer") {
-        for (const enemy of spawns.enemies) carveLandRoute(tiles, enemy.capital, spawns.player.capital);
-    }
     for (const spawn of [spawns.player, ...spawns.enemies]) {
         forceTerrain(tiles, spawn.capital, "land");
         forceTerrain(tiles, spawn.port, "land");
-        const waterNeighbor = mapId === "saphirmeer"
-            ? getAdjacentWaterNeighbor(tiles, spawn.port)
-            : {
-                x: spawn.port.x + Math.sign(spawn.port.x - spawn.capital.x),
-                y: spawn.port.y + Math.sign(spawn.port.y - spawn.capital.y)
-            };
-        forceTerrain(tiles, waterNeighbor, "water");
     }
+    ensureStartingResources(tiles, [spawns.player, ...spawns.enemies]);
 
     return { width, height, tiles, islands };
+}
+
+function ensureStartingResources(tiles, spawns) {
+    for (const spawn of spawns) {
+        const placed = new Set();
+        for (const resource of ["gold", "stone", "wood", "wheat"]) {
+            const candidates = tiles.flat().filter((tile) => tile.terrain === "land" && !placed.has(`${tile.x},${tile.y}`))
+                .sort((a, b) => Math.abs(a.x - spawn.capital.x) + Math.abs(a.y - spawn.capital.y) - Math.abs(b.x - spawn.capital.x) - Math.abs(b.y - spawn.capital.y));
+            const tile = candidates.find((candidate) => Math.max(Math.abs(candidate.x - spawn.capital.x), Math.abs(candidate.y - spawn.capital.y)) >= 2);
+            if (!tile) continue;
+            tile.resource = resource;
+            tile.resourceAmount = 30;
+            placed.add(`${tile.x},${tile.y}`);
+        }
+    }
 }
 
 function getAdjacentWaterNeighbor(tiles, origin) {
@@ -251,6 +341,7 @@ function isArchipelagoLand(x, y, islands) {
 }
 
 function carveNavigableWaterways(tiles, mapId) {
+    if (artworkTerrain[mapId]) return;
     if (mapId === "goldene-ebene") {
         // Eine schmale Flussmündung verbindet den Binnensee mit der Ostküste.
         for (let x = 22; x < MAP_WIDTH; x++) {

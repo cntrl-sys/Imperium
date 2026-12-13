@@ -10,7 +10,11 @@ export const gameState = {
     selectedNationId: null,
     selectedMapId: null,
     selectedOpponentCount: null,
-    resumeSavedGame: false
+    resumeSavedGame: false,
+    pendingInvite: null,
+    onlineLobbyId: null,
+    onlineInviteCode: null,
+    onlineRole: null
 };
 
 const screenRegistry = {};

@@ -150,7 +150,7 @@ export const unitTypes = [
         ["egyptian-chariot", "Streitwagen", "egypt", "cavalry", 3, 7, 20, 1, 225, "🐎"],
         ["hoplite", "Hoplite", "greece", "land", 1, 6, 30, 1, 185, "🛡"],
         ["desert-rider", "Wüstenreiter", "namibia", "cavalry", 3, 6, 18, 1, 195, "🏇"],
-        ["longbowman", "Langbogenschütze", "england", "land", 1, 4, 14, 4, 190, "🏹"],
+        ["briton-chariot", "Icener Streitwagen", "england", "cavalry", 3, 7, 22, 1, 225, "🐎"],
         ["war-elephant", "Kriegselefant", "carthage", "land", 1, 10, 42, 1, 300, "🐘"],
         ["companion-cavalry", "Gefährtenreiterei", "macedon", "cavalry", 3, 8, 23, 1, 260, "🐎"],
         ["cuirassier", "Kürassier", "france", "cavalry", 3, 7, 25, 1, 250, "🏇"],

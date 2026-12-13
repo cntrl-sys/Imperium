@@ -17,6 +17,8 @@ import { ensureDiplomacy } from "./diplomacy.js";
 const STARTING_GOLD = 100;
 
 export const match = {
+    gameId: null,
+    resultRecorded: false,
     turn: 1,
     mode: "realtime",
     elapsedSeconds: 0,
@@ -39,6 +41,7 @@ export const match = {
     visibility: null,
     diplomacy: null,
     goldDepositsVersion: 0,
+    combatVisuals: [],
 
     gameOver: null // null | "win" | "lose"
 };
@@ -55,6 +58,8 @@ export function initMatch(nationId, mapId, options = {}) {
     const spawns = getMapSpawns(mapId, options);
 
     match.turn = 1;
+    match.gameId = crypto.randomUUID();
+    match.resultRecorded = false;
     match.mode = "realtime";
     match.elapsedSeconds = 0;
     match.phase = "player";
@@ -113,6 +118,7 @@ export function initMatch(nationId, mapId, options = {}) {
     match.visibility = null;
     match.gameOver = null;
     match.events = [];
+    match.combatVisuals = [];
 
     // Kleine Startaufstellung, damit der Ablauf sofort testbar ist.
     // Datengetrieben über die zentralen Unit-Daten, keine feste Sonderlogik.

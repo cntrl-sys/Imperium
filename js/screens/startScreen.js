@@ -6,14 +6,17 @@ import { exportSavedGame, getSavedGame, importSavedGameText } from "../game/save
 export function renderStartScreen(root) {
     const screen = document.createElement("div");
     screen.className = "screen start-screen";
-    screen.style.backgroundImage = "url('assets/start-background.png')";
 
     screen.innerHTML = `
+        <video class="start-screen__video" autoplay muted playsinline preload="auto" poster="assets/startscreen-new.png" aria-hidden="true">
+            <source src="assets/startscreen-new.mp4" type="video/mp4">
+        </video>
         <div class="start-menu">
             <div class="start-menu__title">IMPERIVM</div>
             <nav class="start-menu__list">
                 <button class="start-menu__item" data-action="continue-game">Spiel fortsetzen</button>
                 <button class="start-menu__item" data-action="new-game">Neues Spiel</button>
+                <button class="start-menu__item" data-action="online">Profil &amp; Online-Spiel</button>
                 <span class="start-menu__divider"></span>
                 <button class="start-menu__item start-menu__item--small" data-action="export-save">Spielstand exportieren</button>
                 <button class="start-menu__item start-menu__item--small" data-action="import-save">Spielstand importieren</button>
@@ -24,6 +27,10 @@ export function renderStartScreen(root) {
     `;
 
     root.appendChild(screen);
+
+    // Keep the final animation frame on screen after the short intro finishes.
+    const backgroundVideo = screen.querySelector(".start-screen__video");
+    backgroundVideo.addEventListener("ended", () => backgroundVideo.pause(), { once: true });
 
     const continueButton = screen.querySelector('[data-action="continue-game"]');
     const exportButton = screen.querySelector('[data-action="export-save"]');
@@ -65,5 +72,6 @@ export function renderStartScreen(root) {
         gameState.resumeSavedGame = false;
         changeScreen("nation");
     });
+    screen.querySelector('[data-action="online"]').addEventListener("click", () => changeScreen("online"));
 
 }

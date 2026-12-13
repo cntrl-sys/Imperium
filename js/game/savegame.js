@@ -32,12 +32,17 @@ export function restoreSavedMatch() {
     const payload = getSavedGame();
     if (!payload) return false;
     Object.assign(match, payload.match);
+    match.gameId ||= crypto.randomUUID();
+    match.resultRecorded ||= false;
     match.mode = "realtime";
     match.elapsedSeconds ||= 0;
     match.selectedUnitIds ||= match.selectedUnitId ? [match.selectedUnitId] : [];
     match.units.forEach((unit) => {
+        // The ancient playable roster replaces this medieval unit with an Iceni chariot.
+        if (unit.typeId === "longbowman") unit.typeId = "briton-chariot";
         if (unit.moveOrder) unit.nextMoveAt = 0;
     });
+    match.combatVisuals ||= [];
     match.events ||= [];
     match.players.forEach((player) => { player.research ||= { completed: [], active: null }; });
     match.buildings ||= [];

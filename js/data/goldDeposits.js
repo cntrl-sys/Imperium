@@ -12,7 +12,7 @@ export function ensureGoldDeposits(tiles, mapId, occupied = []) {
         if (tile.terrain !== "land" || tile.resource || !["plain", "highland", "sand", "dune"].includes(tile.feature)) continue;
         if (occupiedKeys.has(`${tile.x},${tile.y}`) || !isGoldDeposit(tile.x, tile.y, mapId)) continue;
         tile.resource = "gold";
-        tile.resourceAmount = 8;
+        tile.resourceAmount = 30;
         added++;
     }
     return added;

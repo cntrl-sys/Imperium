@@ -18,8 +18,8 @@ import { getNationById } from "../data/nations.js";
 
 const tintedSheets = new Map();
 
-function tintSheet(image, path, nationId) {
-    const key = `${path}|${nationId}`;
+function tintSheet(image, path, tintColor) {
+    const key = `${path}|${tintColor}`;
     if (tintedSheets.has(key)) return tintedSheets.get(key);
     const canvas = document.createElement("canvas");
     canvas.width = SHEET_WIDTH;
@@ -27,7 +27,7 @@ function tintSheet(image, path, nationId) {
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     ctx.drawImage(image, 0, 0, SHEET_WIDTH, SHEET_HEIGHT);
     const pixels = ctx.getImageData(0, 0, SHEET_WIDTH, SHEET_HEIGHT);
-    const color = getNationColor(nationId);
+    const color = tintColor;
     const base = color.match(/[\da-f]{2}/gi).map((v) => parseInt(v, 16));
     const shades = [
         [Math.round(base[0] * 0.58), Math.round(base[1] * 0.58), Math.round(base[2] * 0.58)],
@@ -104,7 +104,7 @@ export function getUnitRenderInfo(unit, nationId) {
  * Gibt zurück, ob ein echtes Sprite verwendet wurde (sonst muss der
  * Aufrufer den Fallback darstellen).
  */
-export function applySpriteToElement(el, unit, nationId) {
+export function applySpriteToElement(el, unit, nationId, ownerColor = getNationColor(nationId)) {
     const info = getUnitRenderInfo(unit, nationId);
 
     if (!info.ready) {
@@ -113,11 +113,11 @@ export function applySpriteToElement(el, unit, nationId) {
         return false;
     }
 
-    const renderKey = `${info.path}|${nationId}`;
+    const renderKey = `${info.path}|${ownerColor}`;
     if (el.dataset.spriteKey !== renderKey) {
         el.style.width = `${info.displayWidth}px`;
         el.style.height = `${info.displayHeight}px`;
-        el.style.backgroundImage = `url("${tintSheet(info.image, info.path, nationId)}")`;
+        el.style.backgroundImage = `url("${tintSheet(info.image, info.path, ownerColor)}")`;
         // Ganzes Sheet wird auf die Zielgröße herunterskaliert dargestellt,
         // die Position wird im selben Maßstab verschoben.
         el.style.backgroundSize = `${info.sheetDisplayWidth}px ${info.sheetDisplayHeight}px`;

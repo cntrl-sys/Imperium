@@ -1,11 +1,11 @@
 // js/data/nations.js
 //
-// Zentrale, datengetriebene Definition aller spielbaren Nationen.
+// Zentrale, datengetriebene Definition der Nationen und ihrer Anführer.
 // Neue Nation hinzufügen = neuer Eintrag hier + passendes Bild in assets/lands/.
 // Es darf an keiner anderen Stelle im Code eine nationsspezifische
 // Fallunterscheidung (if/else je Nation) geben.
 
-export const nations = [
+const allNations = [
     {
         id: "rome",
         name: "Rom",
@@ -106,13 +106,13 @@ export const nations = [
     },
     {
         id: "england",
-        name: "England",
-        leader: "Boudicca",
+    name: "Britannien",
+    leader: "Boudicca, Königin der Icener",
         color: "#3B6B5C",
         image: "assets/lands/england-boudica.png",
         description:
-            "Angeführt von der kriegerischen Königin Boudicca erhebt sich Britannien gegen " +
-            "jede Fremdherrschaft. Zorn und Zusammenhalt sind seine größten Stärken.",
+        "Unter Boudicca erheben sich die Icener im römischen Britannien gegen die " +
+        "Besatzung. Zusammenhalt und schnelle Krieger prägen ihren Widerstand.",
         abilities: [
             {
                 name: "Kriegerkönigin",
@@ -408,6 +408,15 @@ export const nations = [
 
 ];
 
+// Neue Partien beschränken sich auf Reiche und Anführer der Antike.
+// Die übrigen Einträge bleiben für bereits gespeicherte Partien lesbar.
+const ANCIENT_NATION_IDS = new Set([
+    "rome", "egypt", "england", "china", "carthage", "macedon",
+    "persia", "sparta", "numidia", "palmyra", "caria"
+]);
+
+export const nations = allNations.filter((nation) => ANCIENT_NATION_IDS.has(nation.id));
+
 export function getNationById(id) {
-    return nations.find((nation) => nation.id === id) || null;
+    return allNations.find((nation) => nation.id === id) || null;
 }

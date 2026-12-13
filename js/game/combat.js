@@ -41,10 +41,11 @@ export function attackBuilding(attacker, building) {
     const type = getUnitTypeById(attacker.typeId);
     const player = getPlayerById(attacker.owner);
     const damage = type.attackDamage + (player?.damageBonus || 0) + getResearchBonus(attacker.owner, "attackDamage") + (attacker.academyTrained ? 2 : 0);
-    if (match.mode === "realtime") attacker.nextAttackAt = Date.now() + 1000;
+    if (match.mode === "realtime") attacker.nextAttackAt = Date.now() + 1250;
     else attacker.hasActed = true;
     setDirection(attacker, getDirectionFromDelta(attacker.x, attacker.y, building.x, building.y));
     setAnimation(attacker, "attack");
+    queueRangedVisual(attacker, building);
     return { ok: true, ...damageBuilding(building, damage, attacker.owner), damage };
 }
 
@@ -59,10 +60,11 @@ export function attack(attacker, defender) {
     const attackerType = getUnitTypeById(attacker.typeId);
     const direction = getDirectionFromDelta(attacker.x, attacker.y, defender.x, defender.y);
 
-    if (match.mode === "realtime") attacker.nextAttackAt = Date.now() + 1000;
+    if (match.mode === "realtime") attacker.nextAttackAt = Date.now() + 1250;
     else attacker.hasActed = true;
     setDirection(attacker, direction);
     setAnimation(attacker, "attack");
+    queueRangedVisual(attacker, defender);
 
     const attackerPlayer = getPlayerById(attacker.owner);
     const damage = attackerType.attackDamage + (attackerPlayer?.damageBonus || 0) + getResearchBonus(attacker.owner, "attackDamage") + (attacker.academyTrained ? 2 : 0);
@@ -81,5 +83,17 @@ export function attack(attacker, defender) {
         recordEvent(`${attackerName} trifft ${defenderName}: ${damage} Schaden, ${defender.health} Lebenspunkte verbleiben.`, "combat");
     }
 
-    return { ok: true, defenderDestroyed };
+    return { ok: true, defenderDestroyed, damage };
+}
+
+function queueRangedVisual(attacker, target) {
+    const type = getUnitTypeById(attacker.typeId);
+    if (!type || type.attackRange < 2) return;
+    match.combatVisuals ||= [];
+    match.combatVisuals.push({
+        from: { x: attacker.x, y: attacker.y },
+        to: { x: target.x, y: target.y },
+        owner: attacker.owner,
+        createdAt: performance.now()
+    });
 }

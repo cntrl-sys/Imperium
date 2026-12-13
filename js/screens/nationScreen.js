@@ -1,6 +1,6 @@
 // js/screens/nationScreen.js
 
-import { nations, getNationById } from "../data/nations.js";
+import { nations } from "../data/nations.js";
 import { changeScreen, selectNation } from "../game.js";
 
 export function renderNationScreen(root, state) {
@@ -49,7 +49,7 @@ export function renderNationScreen(root, state) {
 
     // Falls bereits eine Nation im State gewählt war (z.B. Rückkehr auf diesen Screen).
     if (state.selectedNationId) {
-        const existing = getNationById(state.selectedNationId);
+        const existing = nations.find((nation) => nation.id === state.selectedNationId);
         if (existing) {
             renderDetail(existing);
             highlightSelected(existing.id);

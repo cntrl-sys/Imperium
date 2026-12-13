@@ -31,6 +31,7 @@ import { advanceResearch, startResearch, getResearchStatus, canAffordResearch, g
 import { technologies } from "../data/technologies.js";
 import { advanceAcademyTraining, academyCourses, startAcademyTraining } from "../game/academyTraining.js";
 import { advanceWorkerResourceOrders, assignWorkerResource } from "../game/workerJobs.js";
+import * as online from "../services/onlineService.js";
 
 const TILE_SIZE = 64;
 
@@ -48,7 +49,7 @@ const FALLBACK_SYMBOLS = {
     warship: "⛵",
     merchantShip: "⛴",
     "legionary": "♜", "egyptian-chariot": "🐎", hoplite: "🛡", "desert-rider": "🏇",
-    longbowman: "🏹", "war-elephant": "🐘", "companion-cavalry": "🐎", cuirassier: "🏇",
+    "war-elephant": "🐘", "companion-cavalry": "🐎", cuirassier: "🏇",
     "horse-archer": "🏇", cossack: "🏇", samurai: "⚔", "persian-immortal": "⚔",
     spartan: "🛡", "numidian-rider": "🏇", "palmyrene-cat": "🐎", "carian-crossbow": "🏹"
 };
@@ -81,6 +82,7 @@ export function renderGameScreen(root, navState) {
     screen.innerHTML = `
         <header class="hud-top">
             <div class="hud-top__stat" data-stat="turn">Spielzeit 00:00</div>
+            <div class="hud-top__stat" data-stat="idle-workers">Arbeiter untätig: 0</div>
             <div class="hud-top__stat" data-stat="nation">${
                 playerNation ? `${playerNation.name} — ${playerNation.leader}` : ""
             }</div>
@@ -192,6 +194,7 @@ export function renderGameScreen(root, navState) {
         <div class="game-over-screen" hidden>
             <div class="game-over-screen__panel">
                 <h1 class="game-over-screen__title"></h1>
+                <p class="game-over-screen__profile-status" aria-live="polite"></p>
                 <button class="btn" data-action="back-to-start">Zurück zum Hauptmenü</button>
             </div>
         </div>
@@ -272,6 +275,7 @@ export function renderGameScreen(root, navState) {
     // ---- Interaktionen ----
 
     boardEl.addEventListener("click", (event) => {
+        if (boardEl.dataset.marqueeDragged === "true") { boardEl.dataset.marqueeDragged = "false"; return; }
         // Die Terrainkarte ist eine durchgehende Canvas-Fläche ohne einzelne
         // Kachel-Elemente. Die Feldkoordinate kommt aus der Board-Position.
         const rect = boardEl.getBoundingClientRect();
@@ -293,6 +297,38 @@ export function renderGameScreen(root, navState) {
             handleTileClick(x, y, boardEl, messageEl, event);
         }
         afterAction(boardEl, turnEl, goldEl, opponentsEl, materialsEl, gameOverEl, minimapContext, viewport, minimapCanvas, chronicleList);
+    });
+
+    let marqueeStart = null;
+    const marquee = document.createElement("div");
+    marquee.className = "selection-marquee";
+    marquee.hidden = true;
+    boardEl.appendChild(marquee);
+    boardEl.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0 || event.target.closest(".unit, .structure-marker")) return;
+        const rect = boardEl.getBoundingClientRect();
+        marqueeStart = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    });
+    boardEl.addEventListener("pointermove", (event) => {
+        if (!marqueeStart) return;
+        const rect = boardEl.getBoundingClientRect();
+        const x = event.clientX - rect.left, y = event.clientY - rect.top;
+        const left = Math.min(x, marqueeStart.x), top = Math.min(y, marqueeStart.y);
+        marquee.hidden = false;
+        Object.assign(marquee.style, { left: `${left}px`, top: `${top}px`, width: `${Math.abs(x - marqueeStart.x)}px`, height: `${Math.abs(y - marqueeStart.y)}px` });
+    });
+    window.addEventListener("pointerup", (event) => {
+        if (!marqueeStart) return;
+        const rect = boardEl.getBoundingClientRect();
+        const x = event.clientX - rect.left, y = event.clientY - rect.top;
+        const left = Math.min(x, marqueeStart.x), right = Math.max(x, marqueeStart.x);
+        const top = Math.min(y, marqueeStart.y), bottom = Math.max(y, marqueeStart.y);
+        const dragged = right - left > 12 || bottom - top > 12;
+        marqueeStart = null; marquee.hidden = true;
+        if (!dragged) return;
+        boardEl.dataset.marqueeDragged = "true";
+        const selected = match.units.filter((unit) => unit.owner === "player" && unit.x * TILE_SIZE < right && unit.x * TILE_SIZE + TILE_SIZE > left && unit.y * TILE_SIZE < bottom && unit.y * TILE_SIZE + TILE_SIZE > top).map((unit) => unit.id);
+        selectUnits(selected); renderUnits(boardEl); renderBoardHighlights(boardEl, []);
     });
 
     screen.querySelector('[data-action="toggle-units"]').addEventListener("click", () => {
@@ -551,12 +587,12 @@ function drawTerrainMap(canvas) {
     const size = TILE_SIZE;
     const width = canvas.width;
     const height = canvas.height;
-    if (match.map.id === "saphirmeer" && match.map.image) {
+    if (match.map.image?.endsWith(".png")) {
         ctx.fillStyle = "#16425a";
         ctx.fillRect(0, 0, width, height);
         const artwork = new Image();
         artwork.onload = () => {
-            if (match.map?.id !== "saphirmeer" || !canvas.isConnected) return;
+            if (!match.map?.image?.endsWith(".png") || !canvas.isConnected) return;
             ctx.imageSmoothingEnabled = true;
             ctx.drawImage(artwork, 0, 0, width, height);
         };
@@ -831,7 +867,7 @@ function renderResourceMarkers(boardEl) {
         marker.textContent = symbols[tile.resource];
         marker.dataset.amount = String(tile.resource === "gold" ? tile.resourceAmount * 8 : tile.resourceAmount);
         marker.title = tile.resource === "gold"
-            ? `Goldader · ${tile.resourceAmount * 8} Gold verbleiben · Arbeiter sammelt 8 Gold je 10 Sekunden`
+            ? `Goldader · ${tile.resourceAmount * 8} Gold verbleiben · Arbeiter sammelt je nach Ausbildung 8–12 Gold je 10 Sekunden`
             : `${tile.resource}: ${tile.resourceAmount} verbleiben`;
         positionEl(marker, tile.x, tile.y);
         layer.appendChild(marker);
@@ -868,7 +904,10 @@ function buildUnitElement(unit) {
     el.dataset.unitId = unit.id;
     el.dataset.owner = unit.owner;
     positionEl(el, unit.x, unit.y);
-    el.style.setProperty("--unit-color", nation ? nation.color : "#b8935a");
+    const ownerColor = getOwnerColor(unit.owner);
+    el.style.setProperty("--unit-color", ownerColor);
+    el.style.setProperty("--owner-color", ownerColor);
+    el.style.setProperty("--owner-color", getOwnerColor(unit.owner));
     if (unit.hasActed && match.mode !== "realtime") el.classList.add("unit--spent");
     if ((match.selectedUnitIds || [match.selectedUnitId]).includes(unit.id)) el.classList.add("unit--selected");
     const maxHealth = unit.maxHealth || unitType?.health || unit.health;
@@ -880,7 +919,7 @@ function buildUnitElement(unit) {
     const spriteEl = document.createElement("div");
     spriteEl.className = "unit__sprite";
     el.appendChild(spriteEl);
-    updateUnitSpriteVisual(spriteEl, unit, nationId);
+    updateUnitSpriteVisual(spriteEl, unit, nationId, ownerColor);
     if (unitType?.nations) {
         const badge = document.createElement("span");
         badge.className = "unit__national-badge";
@@ -894,6 +933,13 @@ function buildUnitElement(unit) {
     const pct = unitType ? Math.max(0, Math.min(100, (unit.health / (unit.maxHealth || unitType.health)) * 100)) : 100;
     healthBar.innerHTML = `<span style="width:${pct}%"></span>`;
     el.appendChild(healthBar);
+    if (unit.typeId === "worker" && unit.idle) {
+        const idleIcon = document.createElement("span");
+        idleIcon.className = "unit__idle-icon";
+        idleIcon.textContent = "💤";
+        idleIcon.title = "Untätig: kein passendes Rohstofffeld erreichbar";
+        el.appendChild(idleIcon);
+    }
 
     if (unit.cargo?.length) {
         const cargoBadge = document.createElement("span");
@@ -902,12 +948,11 @@ function buildUnitElement(unit) {
         cargoBadge.setAttribute("aria-label", `${unit.cargo.length} transportierte Einheit(en)`);
         el.appendChild(cargoBadge);
     }
-
     return el;
 }
 
-function updateUnitSpriteVisual(spriteEl, unit, nationId) {
-    const usedSprite = applySpriteToElement(spriteEl, unit, nationId);
+function updateUnitSpriteVisual(spriteEl, unit, nationId, ownerColor = getOwnerColor(unit.owner)) {
+    const usedSprite = applySpriteToElement(spriteEl, unit, nationId, ownerColor);
     if (!usedSprite) {
         spriteEl.classList.add("unit__sprite--fallback");
         spriteEl.textContent = FALLBACK_SYMBOLS[unit.typeId] || getUnitTypeById(unit.typeId)?.symbol || "?";
@@ -929,7 +974,7 @@ function updateUnitSprites(boardEl) {
         const spriteEl = el.querySelector(".unit__sprite");
         if (!spriteEl) return;
         const nationId = getPlayerById(unit.owner).nationId;
-        updateUnitSpriteVisual(spriteEl, unit, nationId);
+        updateUnitSpriteVisual(spriteEl, unit, nationId, getOwnerColor(unit.owner));
     });
 }
 
@@ -1218,7 +1263,10 @@ function updateStructureMarkers(boardEl) {
         if (marker.dataset.kind === "capital" && capital) {
             const percent = Math.max(0, Math.min(100, ((capital.siegeProgress || 0) / 30_000) * 100));
             const fill = marker.querySelector(".capital-siege__fill");
-            if (fill) fill.style.width = `${percent}%`;
+            if (fill) {
+                fill.style.width = `${percent}%`;
+                fill.style.backgroundColor = getOwnerColor(capital.siegeOwner);
+            }
             marker.classList.toggle("structure-marker--besieged", percent > 0);
             marker.title = percent > 0 ? `Belagerung: ${Math.round(percent)} %` : "Hauptstadt";
         }
@@ -1373,6 +1421,14 @@ function updateHud(turnEl, goldEl, opponentsEl, materialsEl) {
     const capacity = getResourceCapacity("player");
     materialsEl.textContent = `Getreide ${resources.wheat}/${capacity} · Holz ${resources.wood}/${capacity} · Stein ${resources.stone}/${capacity}`;
     materialsEl.title = `Lagerraum pro Rohstoff: ${capacity}. Lagerhäuser erweitern den Vorrat.`;
+    const idleEl = document.querySelector('[data-stat="idle-workers"]');
+    if (idleEl) idleEl.textContent = `Arbeiter untätig: ${match.units.filter((unit) => unit.owner === "player" && unit.typeId === "worker" && unit.idle).length}`;
+}
+
+const PLAYER_COLORS = ["#4bb7ff", "#f04444", "#f3c642", "#49d17d", "#c779ff", "#ff8b38", "#58e0d1", "#f06faf", "#d2d7de"];
+function getOwnerColor(owner) {
+    const index = Math.max(0, match.players.findIndex((player) => player.id === owner));
+    return PLAYER_COLORS[index % PLAYER_COLORS.length];
 }
 
 function formatTime(seconds) {
@@ -1459,6 +1515,26 @@ function showGameOver(gameOverEl) {
     gameOverEl.classList.toggle("game-over-screen--win", match.gameOver === "win");
     gameOverEl.classList.toggle("game-over-screen--lose", match.gameOver === "lose");
     gameOverEl.hidden = false;
+    recordCompletedMatch(gameOverEl);
+}
+
+function recordCompletedMatch(gameOverEl) {
+    if (match.resultRecorded || !match.map?.id) return;
+    match.resultRecorded = true;
+    saveCurrentMatch();
+    const status = gameOverEl.querySelector(".game-over-screen__profile-status");
+    const player = getPlayerById("player");
+    void online.recordSoloGameResult({
+        gameId: match.gameId,
+        won: match.gameOver === "win",
+        mapId: match.map.id,
+        nationId: player?.nationId || "unknown"
+    }).then((recorded) => {
+        if (recorded && status) status.textContent = "Profilfortschritt und Spielstatistik gespeichert.";
+    }).catch((error) => {
+        console.warn("Spielergebnis konnte nicht im Profil gespeichert werden.", error);
+        if (status) status.textContent = "Spiel beendet. Profilstatistik konnte gerade nicht synchronisiert werden.";
+    });
 }
 
 // ============================================================
@@ -1490,6 +1566,7 @@ function startAnimationLoop(boardEl) {
         }
         advanceMoveOrders(time);
         syncUnitPositions(boardEl);
+        renderCombatVisuals(boardEl);
         visionElapsed += dt;
         if (visionElapsed >= 240) {
             visionElapsed = 0;
@@ -1638,6 +1715,30 @@ function showTowerShot(boardEl, tower, target) {
     shot.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
     boardEl.appendChild(shot);
     window.setTimeout(() => shot.remove(), 400);
+}
+
+function renderCombatVisuals(boardEl) {
+    const shots = match.combatVisuals || [];
+    if (!shots.length) return;
+    match.combatVisuals = [];
+    shots.forEach((shot) => showUnitShot(boardEl, shot));
+}
+
+function showUnitShot(boardEl, shotData) {
+    const shot = document.createElement("span");
+    shot.className = "unit-shot";
+    const startX = (shotData.from.x + 0.5) * TILE_SIZE;
+    const startY = (shotData.from.y + 0.5) * TILE_SIZE;
+    const dx = (shotData.to.x - shotData.from.x) * TILE_SIZE;
+    const dy = (shotData.to.y - shotData.from.y) * TILE_SIZE;
+    shot.style.left = `${startX - 7}px`;
+    shot.style.top = `${startY - 2}px`;
+    shot.style.setProperty("--shot-x", `${dx}px`);
+    shot.style.setProperty("--shot-y", `${dy}px`);
+    shot.style.setProperty("--shot-angle", `${Math.atan2(dy, dx)}rad`);
+    shot.style.setProperty("--shot-color", getOwnerColor(shotData.owner));
+    boardEl.appendChild(shot);
+    window.setTimeout(() => shot.remove(), 300);
 }
 
 function stopAnimationLoop() {

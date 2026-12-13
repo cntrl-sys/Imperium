@@ -121,6 +121,11 @@ export function collectWorkerResources() {
         if (tile.resource !== "gold" && (player.resources[tile.resource] || 0) >= getResourceCapacity(worker.owner)) continue;
 
         tile.resourceAmount -= 1;
+        worker.lastGatheredResource = tile.resource;
+        if (tile.resourceAmount <= 0) {
+            worker.gatheringResource = tile.resource;
+            worker.resourceCheckAt = 0;
+        }
         const amount = tile.resource === "gold"
             ? (worker.academyTrained ? 12 : GOLD_PER_DEPOSIT_HARVEST)
             : (worker.academyTrained ? 2 : 1);

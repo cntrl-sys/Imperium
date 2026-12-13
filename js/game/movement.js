@@ -109,7 +109,7 @@ export function advanceMoveOrders(now, stepCallback) {
         unit.path = path.slice(1);
         const type = getUnitTypeById(unit.typeId);
         const speed = (type?.movement || 1) + (type?.category === "ship" ? getResearchBonus(unit.owner, "shipMovement") : 0);
-        unit.nextMoveAt = now + 470 / Math.max(1, speed);
+        unit.nextMoveAt = now + 900 / Math.max(1, speed);
         setDirection(unit, direction);
         setAnimation(unit, "walk");
         if (unit.x === goal.x && unit.y === goal.y) unit.moveOrder = null;
