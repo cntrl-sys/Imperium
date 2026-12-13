@@ -26,6 +26,7 @@ export function renderOnlineScreen(root, state) {
     let lobbyWatchId = null;
     let lobbyWatch = null;
     let launchingLobby = false;
+    let leavingLobby = false;
     const say = (message, error = false) => {
         status.textContent = message;
         status.classList.toggle("online-status--error", error);
@@ -334,14 +335,31 @@ export function renderOnlineScreen(root, state) {
             area.innerHTML = `
                 <section class="online-active-lobby">
                     <div class="online-active-lobby__head"><div><div class="online-card__eyebrow">${lobby.status === "waiting" ? "Wartende Lobby" : esc(lobby.status)}</div><h3>${esc(lobby.title)}</h3></div>
-                        <button class="online-link" data-action="leave-lobby">Lobby schließen</button></div>
+                        <button class="online-link" data-action="leave-lobby">${amHost ? "Lobby schließen" : "Lobby verlassen"}</button></div>
                     <p>${esc(mapName(lobby.map_id))} · bis zu ${Number(lobby.opponent_count)} weitere Reiche · ${lobby.players.length}/${Number(lobby.opponent_count) + 1} Spieler</p>
                     ${inviteUrl ? `<div class="online-invite-link"><input readonly value="${attr(inviteUrl)}" aria-label="Einladungslink" /><button class="btn btn--hud" data-action="copy-invite">Link kopieren</button></div>` : ""}
                     <div class="online-roster">${lobby.players.map((player) => `<div><span class="online-roster__seat">${Number(player.seat) + 1}</span><strong>${esc(player.profile?.display_name || player.profile?.username || "Spieler")}</strong><span>${esc(nationName(player.nation_id))}${player.is_host ? " · Host" : ""}</span><b>Level ${Number(player.profile?.level || 1)}</b></div>`).join("")}</div>
                     ${lobby.status === "waiting" && amHost ? `<button class="btn btn--seal" data-action="start-online" ${lobby.players.length < 2 ? "disabled" : ""}>Partie starten</button><p class="online-muted">Der Host startet die Partie, wenn mindestens zwei Profile bereit sind.</p>` : ""}
                     <div class="online-friends-to-invite" data-friends-invite></div>
                 </section>`;
-            area.querySelector('[data-action="leave-lobby"]').addEventListener("click", () => { forgetLobby(); area.innerHTML = ""; });
+            area.querySelector('[data-action="leave-lobby"]').addEventListener("click", async (event) => {
+                const button = event.currentTarget;
+                button.disabled = true;
+                leavingLobby = true;
+                try {
+                    await online.leaveLobby(lobbyId);
+                    await closeLobbyWatch();
+                    forgetLobby();
+                    area.innerHTML = "";
+                    say(amHost ? "Lobby geschlossen." : "Du hast die Lobby verlassen.");
+                    await loadPublicLobbies();
+                } catch (error) {
+                    say(error.message || "Die Lobby konnte nicht verlassen werden.", true);
+                    button.disabled = false;
+                } finally {
+                    leavingLobby = false;
+                }
+            });
             area.querySelector('[data-action="copy-invite"]')?.addEventListener("click", async () => {
                 try { await navigator.clipboard.writeText(inviteUrl); say("Einladungslink kopiert."); }
                 catch { area.querySelector(".online-invite-link input").select(); document.execCommand("copy"); say("Einladungslink kopiert."); }
@@ -367,8 +385,17 @@ export function renderOnlineScreen(root, state) {
             lobbyWatch = await online.subscribeToLobby(lobbyId, {
                 onChange: () => {
                     void (async () => {
-                        if (launchingLobby || lobbyWatchId !== lobbyId) return;
+                        if (launchingLobby || leavingLobby || lobbyWatchId !== lobbyId) return;
                         const lobby = await online.getLobby(lobbyId);
+                        if (lobby.status === "cancelled") {
+                            await closeLobbyWatch();
+                            forgetLobby();
+                            const area = content.querySelector("[data-current-lobby]");
+                            if (area) area.innerHTML = `<p class="online-muted">Der Host hat diese Lobby geschlossen.</p>`;
+                            say("Lobby geschlossen.");
+                            await loadPublicLobbies();
+                            return;
+                        }
                         if (lobby.status === "running") await launchLobby(lobby, profile);
                         else await showLobby(lobbyId, profile);
                     })().catch((error) => say(error.message || "Lobbyänderung konnte nicht geladen werden.", true));

@@ -405,6 +405,33 @@ begin
 end;
 $$;
 
+create or replace function public.leave_lobby(p_lobby_id uuid)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_uid uuid := (select auth.uid());
+    v_lobby public.lobbies%rowtype;
+begin
+    if v_uid is null then raise exception 'Anmeldung erforderlich'; end if;
+    select * into v_lobby from public.lobbies where id = p_lobby_id and status = 'waiting' for update;
+    if not found then raise exception 'Diese Lobby läuft bereits oder ist nicht verfügbar'; end if;
+    if not exists (select 1 from public.lobby_players where lobby_id = p_lobby_id and profile_id = v_uid) then
+        raise exception 'Du bist nicht Teil dieser Lobby';
+    end if;
+    if v_lobby.host_profile_id = v_uid then
+        update public.lobbies set status = 'cancelled', updated_at = now() where id = p_lobby_id;
+        delete from public.lobby_invites where lobby_id = p_lobby_id;
+        return 'cancelled';
+    end if;
+    delete from public.lobby_players where lobby_id = p_lobby_id and profile_id = v_uid;
+    delete from public.lobby_invites where lobby_id = p_lobby_id and recipient_id = v_uid;
+    return 'left';
+end;
+$$;
+
 create or replace function public.record_solo_game_result(
     p_game_id uuid,
     p_won boolean,
@@ -471,8 +498,8 @@ begin
 end;
 $$;
 
-revoke all on function public.create_lobby(text,text,smallint,boolean,text,text), public.join_lobby_by_invite(text), public.join_public_lobby(uuid), public.invite_profile_to_lobby(uuid,uuid), public.accept_lobby_invitation(uuid), public.start_lobby(uuid), public.record_solo_game_result(uuid,boolean,text,text), public.finish_lobby_match(uuid,uuid) from public, anon;
-grant execute on function public.create_lobby(text,text,smallint,boolean,text,text), public.join_lobby_by_invite(text), public.join_public_lobby(uuid), public.invite_profile_to_lobby(uuid,uuid), public.accept_lobby_invitation(uuid), public.start_lobby(uuid), public.record_solo_game_result(uuid,boolean,text,text), public.finish_lobby_match(uuid,uuid) to authenticated;
+revoke all on function public.create_lobby(text,text,smallint,boolean,text,text), public.join_lobby_by_invite(text), public.join_public_lobby(uuid), public.invite_profile_to_lobby(uuid,uuid), public.accept_lobby_invitation(uuid), public.start_lobby(uuid), public.leave_lobby(uuid), public.record_solo_game_result(uuid,boolean,text,text), public.finish_lobby_match(uuid,uuid) from public, anon;
+grant execute on function public.create_lobby(text,text,smallint,boolean,text,text), public.join_lobby_by_invite(text), public.join_public_lobby(uuid), public.invite_profile_to_lobby(uuid,uuid), public.accept_lobby_invitation(uuid), public.start_lobby(uuid), public.leave_lobby(uuid), public.record_solo_game_result(uuid,boolean,text,text), public.finish_lobby_match(uuid,uuid) to authenticated;
 
 drop policy if exists "Lobby members can read their private realtime channel" on realtime.messages;
 create policy "Lobby members can read their private realtime channel" on realtime.messages

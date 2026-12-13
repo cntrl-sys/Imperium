@@ -224,6 +224,13 @@ export async function startLobby(lobbyId) {
     return data;
 }
 
+export async function leaveLobby(lobbyId) {
+    const client = await requireClient();
+    const { data, error } = await client.rpc("leave_lobby", { p_lobby_id: lobbyId });
+    if (error) throw error;
+    return data;
+}
+
 export async function finishLobbyMatch(lobbyId, winnerProfileId) {
     const client = await requireClient();
     const { data, error } = await client.rpc("finish_lobby_match", {

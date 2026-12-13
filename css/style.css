@@ -1167,7 +1167,37 @@ button {
 
 .hud-bottom-right {
     right: 1.2rem;
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
 }
+
+.game-menu-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 45;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(5, 4, 3, 0.78);
+}
+
+.game-menu-overlay[hidden] { display: none; }
+
+.game-menu-overlay__panel {
+    width: min(27rem, calc(100vw - 2rem));
+    display: grid;
+    gap: 0.8rem;
+    padding: 2rem;
+    text-align: center;
+    border: 1px solid var(--gold);
+    background: rgba(15, 11, 8, 0.97);
+    box-shadow: 0 1rem 4rem rgba(0, 0, 0, 0.5);
+}
+
+.game-menu-overlay__panel h2 { margin: 0; font-family: var(--font-display); color: var(--gold-bright); }
+.game-menu-overlay__panel p { margin: 0 0 0.5rem; color: rgba(236, 222, 190, 0.82); }
+.game-menu-overlay__panel .online-link { justify-self: center; }
 
 .game-controls-hint {
     position: absolute;

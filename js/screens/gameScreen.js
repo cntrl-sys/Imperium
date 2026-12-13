@@ -17,7 +17,7 @@ import { runBotTurn } from "../ai/bot.js";
 import { resetActionsForNewTurn } from "../game/units.js";
 import { proposeTrade } from "../game/trade.js";
 import { recordEvent } from "../game/events.js";
-import { restoreSavedMatch, saveCurrentMatch } from "../game/savegame.js";
+import { restoreSavedMatch, saveCurrentMatch, clearSavedGame } from "../game/savegame.js";
 import { buildingTypes } from "../data/structureTypes.js";
 import { constructBuilding, getBuildableTiles, getBuildingAt, getResourceCapacity } from "../game/buildings.js";
 import { attackBuilding, canAttackBuilding } from "../game/combat.js";
@@ -114,8 +114,18 @@ export function renderGameScreen(root, navState) {
             <button class="btn btn--hud" data-action="toggle-relations">Beziehungen</button>
         </div>
         <div class="game-controls-hint">Truppen sammeln · mindestens 3 Kämpfer belagern Hauptstädte · Jäger erkunden weiter</div>
-        <div class="hud-bottom-right"><span class="realtime-indicator"><i></i> ${onlineGame ? "Verbinde Mehrspieler …" : "Echtzeit"}</span></div>
+        <div class="hud-bottom-right"><span class="realtime-indicator"><i></i> ${onlineGame ? "Verbinde Mehrspieler …" : "Echtzeit"}</span><button class="btn btn--hud game-menu-button" data-action="open-game-menu">Menü</button></div>
         <div class="online-sync-overlay" ${onlineGame && navState.onlineRole === "guest" ? "" : "hidden"}><span>Gemeinsame Partie wird synchronisiert …</span></div>
+
+        <div class="game-menu-overlay" hidden>
+            <section class="game-menu-overlay__panel" role="dialog" aria-modal="true" aria-labelledby="game-menu-title">
+                <h2 id="game-menu-title">Spielmenü</h2>
+                <p>${onlineGame ? "Du kannst die Mehrspieler-Verbindung jederzeit verlassen." : "Dein Einzelspiel wird laufend gespeichert und kann später fortgesetzt werden."}</p>
+                <button class="btn btn--seal" data-action="resume-game">Weiter spielen</button>
+                <button class="btn btn--hud" data-action="leave-game">${onlineGame ? "Verbindung trennen und Hauptmenü" : "Partie aufgeben"}</button>
+                ${onlineGame ? "" : `<button class="online-link" data-action="main-menu">Zum Hauptmenü</button>`}
+            </section>
+        </div>
 
         <div class="units-panel" hidden>
             <div class="units-panel__header">
@@ -236,6 +246,7 @@ export function renderGameScreen(root, navState) {
     let pendingBuildingType = null;
     const messageEl = screen.querySelector(".game-message");
     const gameOverEl = screen.querySelector(".game-over-screen");
+    const gameMenuEl = screen.querySelector(".game-menu-overlay");
     const minimap = screen.querySelector(".map-minimap");
     const minimapCanvas = minimap.querySelector("canvas");
     const minimapContext = minimapCanvas.getContext("2d");
@@ -521,7 +532,7 @@ export function renderGameScreen(root, navState) {
         drawMinimap(minimapContext, viewport, minimapCanvas);
     });
 
-    screen.querySelector('[data-action="back-to-start"]').addEventListener("click", () => {
+    const leaveCurrentGame = () => {
         stopAnimationLoop();
         window.clearTimeout(onlineSyncTimeout);
         onlineSyncTimeout = null;
@@ -531,7 +542,24 @@ export function renderGameScreen(root, navState) {
         localStorage.removeItem("imperivm.online.lobby");
         localStorage.removeItem("imperivm.online.invite");
         changeScreen("start");
+    };
+
+    screen.querySelector('[data-action="open-game-menu"]').addEventListener("click", () => { gameMenuEl.hidden = false; });
+    screen.querySelector('[data-action="resume-game"]').addEventListener("click", () => { gameMenuEl.hidden = true; });
+    screen.querySelector('[data-action="leave-game"]').addEventListener("click", () => {
+        if (match.online) {
+            leaveCurrentGame();
+            return;
+        }
+        clearSavedGame();
+        match.gameOver = "lose";
+        match.winnerId = null;
+        gameMenuEl.hidden = true;
+        showGameOver(gameOverEl);
+        clearSavedGame();
     });
+    screen.querySelector('[data-action="main-menu"]')?.addEventListener("click", leaveCurrentGame);
+    screen.querySelector('[data-action="back-to-start"]').addEventListener("click", leaveCurrentGame);
 
     startAnimationLoop(boardEl);
     if (onlineGame) {

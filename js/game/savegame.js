@@ -28,6 +28,10 @@ export function getSavedGame() {
     }
 }
 
+export function clearSavedGame() {
+    localStorage.removeItem(STORAGE_KEY);
+}
+
 export function restoreSavedMatch() {
     const payload = getSavedGame();
     if (!payload) return false;
