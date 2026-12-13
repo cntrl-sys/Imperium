@@ -11,6 +11,7 @@ export const gameState = {
     selectedMapId: null,
     selectedOpponentCount: null,
     resumeSavedGame: false,
+    tutorialMode: false,
     pendingInvite: null,
     onlineLobbyId: null,
     onlineInviteCode: null,

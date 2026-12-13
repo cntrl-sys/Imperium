@@ -6,7 +6,7 @@ const STORAGE_KEY = "imperivm.save.v1";
 const SAVE_VERSION = 1;
 
 export function saveCurrentMatch() {
-    if (!match.map || !match.players.length || match.online) return false;
+    if (!match.map || !match.players.length || match.online || match.tutorialMode) return false;
     try {
         const payload = { version: SAVE_VERSION, savedAt: new Date().toISOString(), match };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -37,6 +37,7 @@ export function restoreSavedMatch() {
     if (!payload) return false;
     Object.assign(match, payload.match);
     match.online = null;
+    match.tutorialMode = false;
     match.gameId ||= crypto.randomUUID();
     match.resultRecorded ||= false;
     match.mode = "realtime";

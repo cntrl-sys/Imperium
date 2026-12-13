@@ -2,6 +2,7 @@
 
 import { changeScreen, gameState } from "../game.js";
 import { exportSavedGame, getSavedGame, importSavedGameText } from "../game/savegame.js";
+import { dismissFirstVisitTutorial, shouldOfferFirstVisitTutorial, startTutorial } from "../game/tutorial.js";
 
 export function renderStartScreen(root) {
     const screen = document.createElement("div");
@@ -17,12 +18,22 @@ export function renderStartScreen(root) {
                 <button class="start-menu__item" data-action="continue-game">Spiel fortsetzen</button>
                 <button class="start-menu__item" data-action="new-game">Neues Spiel</button>
                 <button class="start-menu__item" data-action="online">Profil &amp; Online-Spiel</button>
+                <button class="start-menu__item" data-action="tutorial">Tutorial spielen</button>
                 <span class="start-menu__divider"></span>
                 <button class="start-menu__item start-menu__item--small" data-action="export-save">Spielstand exportieren</button>
                 <button class="start-menu__item start-menu__item--small" data-action="import-save">Spielstand importieren</button>
                 <input data-save-file type="file" accept=".json,application/json" hidden>
             </nav>
             <p class="start-save-status" data-save-status aria-live="polite"></p>
+        </div>
+        <div class="tutorial-welcome" data-tutorial-welcome ${shouldOfferFirstVisitTutorial() ? "" : "hidden"}>
+            <section class="tutorial-welcome__card" role="dialog" aria-modal="true" aria-labelledby="tutorial-welcome-title">
+                <span class="online-card__eyebrow">Imperivm für Einsteiger</span>
+                <h2 id="tutorial-welcome-title">Dein erstes Reich beginnt hier</h2>
+                <p>Lerne in einer kurzen, spielbaren Übung Truppen zu bewegen, Arbeiter einzusetzen und dein Reich auszubauen.</p>
+                <button class="btn btn--seal" data-action="begin-tutorial">Tutorial starten</button>
+                <button class="online-link" data-action="later-tutorial">Später</button>
+            </section>
         </div>
     `;
 
@@ -70,8 +81,15 @@ export function renderStartScreen(root) {
 
     screen.querySelector('[data-action="new-game"]').addEventListener("click", () => {
         gameState.resumeSavedGame = false;
+        gameState.tutorialMode = false;
         changeScreen("nation");
     });
     screen.querySelector('[data-action="online"]').addEventListener("click", () => changeScreen("online"));
+    screen.querySelector('[data-action="tutorial"]').addEventListener("click", startTutorial);
+    screen.querySelector('[data-action="begin-tutorial"]').addEventListener("click", startTutorial);
+    screen.querySelector('[data-action="later-tutorial"]').addEventListener("click", () => {
+        dismissFirstVisitTutorial();
+        screen.querySelector("[data-tutorial-welcome]").hidden = true;
+    });
 
 }

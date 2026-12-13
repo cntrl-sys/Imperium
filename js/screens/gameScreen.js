@@ -33,6 +33,7 @@ import { advanceAcademyTraining, academyCourses, startAcademyTraining } from "..
 import { advanceWorkerResourceOrders, assignWorkerResource } from "../game/workerJobs.js";
 import * as online from "../services/onlineService.js";
 import { prepareOnlineMatch, connectOnlineGame, disconnectOnlineGame, isOnlineGuest, sendOnlineCommand, canonicalOwner } from "../game/multiplayer.js";
+import { finishTutorial } from "../game/tutorial.js";
 
 const TILE_SIZE = 64;
 
@@ -62,8 +63,11 @@ let onlineSyncTimeout = null;
 export function renderGameScreen(root, navState) {
     stopAnimationLoop();
     const onlineGame = Boolean(navState.onlineLobbyId && navState.onlineRole && navState.onlinePlayers?.length);
+    const tutorialGame = Boolean(navState.tutorialMode && !onlineGame);
 
-    if (onlineGame) {
+    if (tutorialGame) {
+        initMatch("rome", "goldene-ebene", { opponentCount: 1, tutorial: true });
+    } else if (onlineGame) {
         initMatch(navState.selectedNationId, navState.selectedMapId, { opponentCount: navState.selectedOpponentCount });
         prepareOnlineMatch(navState);
     } else if (navState.resumeSavedGame) {
@@ -116,6 +120,17 @@ export function renderGameScreen(root, navState) {
         <div class="game-controls-hint">Truppen sammeln · mindestens 3 Kämpfer belagern Hauptstädte · Jäger erkunden weiter</div>
         <div class="hud-bottom-right"><span class="realtime-indicator"><i></i> ${onlineGame ? "Verbinde Mehrspieler …" : "Echtzeit"}</span><button class="btn btn--hud game-menu-button" data-action="open-game-menu">Menü</button></div>
         <div class="online-sync-overlay" ${onlineGame && navState.onlineRole === "guest" ? "" : "hidden"}><span>Gemeinsame Partie wird synchronisiert …</span></div>
+
+        ${tutorialGame ? `<aside class="tutorial-guide" aria-live="polite">
+            <div class="tutorial-guide__eyebrow" data-tutorial-count></div>
+            <h2 data-tutorial-title></h2>
+            <p data-tutorial-copy></p>
+            <p class="tutorial-guide__task" data-tutorial-task></p>
+            <div class="tutorial-guide__actions">
+                <button class="btn btn--seal" data-action="tutorial-next">Los geht's</button>
+                <button class="online-link" data-action="tutorial-skip">Überspringen</button>
+            </div>
+        </aside>` : ""}
 
         <div class="game-menu-overlay" hidden>
             <section class="game-menu-overlay__panel" role="dialog" aria-modal="true" aria-labelledby="game-menu-title">
@@ -250,6 +265,81 @@ export function renderGameScreen(root, navState) {
     const minimap = screen.querySelector(".map-minimap");
     const minimapCanvas = minimap.querySelector("canvas");
     const minimapContext = minimapCanvas.getContext("2d");
+
+    const tutorialGuide = screen.querySelector(".tutorial-guide");
+    const startingSoldier = tutorialGame ? match.units.find((unit) => unit.owner === "player" && unit.typeId === "soldier") : null;
+    const tutorialStart = startingSoldier ? { x: startingSoldier.x, y: startingSoldier.y } : null;
+    const tutorialStartingWorkers = match.units.filter((unit) => unit.owner === "player" && unit.typeId === "worker").length;
+    const tutorialSteps = [
+        { title: "Willkommen in Imperivm", copy: "Dies ist eine kurze Übung in einer sicheren Partie. Das Spiel läuft in Echtzeit: Während du planst, sammeln deine Arbeiter und die Welt entwickelt sich weiter.", task: "Klicke auf „Los geht's“, wenn du bereit bist.", target: null, complete: () => true },
+        { title: "Wähle deine Truppe", copy: "Klicke auf deinen Soldaten auf der Karte. Ein ausgewähltes Heer wird markiert; du kannst auch mit gedrückter linker Maustaste einen Rahmen über mehrere Einheiten ziehen.", task: "Wähle den römischen Soldaten neben deiner Hauptstadt aus.", target: () => startingSoldier && `.unit[data-unit-id="${startingSoldier.id}"]`, complete: () => getSelectedUnits().some((unit) => unit.id === startingSoldier?.id) },
+        { title: "Gib einen Bewegungsbefehl", copy: "Lass den Soldaten ausgewählt und klicke auf ein erreichbares freies Landfeld. Er läuft selbstständig dorthin. Einheiten, die du gemeinsam auswählst, kannst du zusammen bewegen.", task: "Bewege deinen Soldaten einmal auf ein anderes Feld.", target: () => ".map-viewport", complete: () => {
+            const soldier = match.units.find((unit) => unit.id === startingSoldier?.id);
+            return Boolean(soldier && (soldier.moveOrder || soldier.x !== tutorialStart?.x || soldier.y !== tutorialStart?.y));
+        } },
+        { title: "Rekrutiere Arbeiter", copy: "Über „Rekrutieren“ öffnest du die Einheitenauswahl. Arbeiter kosten Gold und können Rohstoffe sammeln sowie Gebäude errichten. Für die Übung erhältst du einen zusätzlichen Arbeiter und Startmaterial.", task: "Öffne „Rekrutieren“ und kaufe einen Arbeiter für 50 Gold.", target: () => '[data-action="toggle-units"]', complete: () => match.units.filter((unit) => unit.owner === "player" && unit.typeId === "worker").length > tutorialStartingWorkers },
+        { title: "Sammle Rohstoffe", copy: "Wähle einen Arbeiter aus und klicke auf ein Feld mit Holz, Stein, Getreide oder Gold. Er bewegt sich dorthin und sammelt automatisch. Die Vorräte stehen oben in der Leiste.", task: "Schicke einen Arbeiter auf ein Rohstofffeld.", target: () => ".map-viewport", complete: () => match.units.some((worker) => {
+            if (worker.owner !== "player" || worker.typeId !== "worker") return false;
+            const target = worker.moveOrder && match.tiles[worker.moveOrder.y]?.[worker.moveOrder.x];
+            return Boolean(target?.resource || match.tiles[worker.y]?.[worker.x]?.resource || worker.lastGatheredResource);
+        }) },
+        { title: "Baue dein Reich aus", copy: "Öffne „Bauen“, wähle ein Gebäude und klicke danach auf ein freies Feld neben einem Arbeiter. Gebäude geben dir neue Möglichkeiten und können auch angegriffen werden.", task: "Errichte ein Gebäude, um den Bauablauf kennenzulernen.", target: () => '[data-action="toggle-buildings"]', complete: () => match.buildings.some((building) => building.owner === "player" && !building.destroyed) },
+        { title: "Forschung und Beziehungen", copy: "Forschung und Ausbildung findest du in den Akademie-Menüs. „Beziehungen“ zeigt dir die Stimmung der anderen Reiche. Handel hilft, fehlende Vorräte auszugleichen.", task: "Du kannst die passenden Menüs ausprobieren oder direkt fortfahren.", target: () => '[data-action="toggle-relations"]', complete: () => true },
+        { title: "So gewinnst du", copy: "Sammle mindestens drei Kämpfer und führe sie zur gegnerischen Hauptstadt, um sie zu belagern. Halte die Stellung, bis die Stadt eingenommen ist. Diese Übung bleibt friedlich, solange du lernst.", task: "Schließe den Rundgang ab und starte danach deine eigene Kampagne.", target: () => '[data-stat="opponents"]', complete: () => true }
+    ];
+    let tutorialIndex = 0;
+    let tutorialActive = tutorialGame;
+    const tutorialController = tutorialGuide ? {
+        get active() { return tutorialActive; },
+        update: updateTutorialProgress
+    } : null;
+    if (tutorialGuide) {
+        const nextButton = tutorialGuide.querySelector('[data-action="tutorial-next"]');
+        const skipButton = tutorialGuide.querySelector('[data-action="tutorial-skip"]');
+        nextButton.addEventListener("click", () => {
+            const step = tutorialSteps[tutorialIndex];
+            if (!step.complete()) return;
+            if (tutorialIndex === tutorialSteps.length - 1) {
+                tutorialActive = false;
+                finishTutorial();
+                changeScreen("start");
+                return;
+            }
+            tutorialIndex += 1;
+            renderTutorialStep();
+        });
+        skipButton.addEventListener("click", () => {
+            tutorialActive = false;
+            finishTutorial();
+            changeScreen("start");
+        });
+        renderTutorialStep();
+    }
+
+    function renderTutorialStep() {
+        if (!tutorialGuide?.isConnected || !tutorialActive) return;
+        const step = tutorialSteps[tutorialIndex];
+        tutorialGuide.querySelector("[data-tutorial-count]").textContent = `ÜBUNG ${tutorialIndex + 1} VON ${tutorialSteps.length}`;
+        tutorialGuide.querySelector("[data-tutorial-title]").textContent = step.title;
+        tutorialGuide.querySelector("[data-tutorial-copy]").textContent = step.copy;
+        tutorialGuide.querySelector("[data-tutorial-task]").textContent = step.task;
+        const next = tutorialGuide.querySelector('[data-action="tutorial-next"]');
+        next.textContent = tutorialIndex === 0 ? "Los geht's" : tutorialIndex === tutorialSteps.length - 1 ? "Tutorial abschließen" : "Weiter";
+        updateTutorialProgress();
+    }
+
+    function updateTutorialProgress() {
+        if (!tutorialGuide?.isConnected || !tutorialActive) return;
+        const step = tutorialSteps[tutorialIndex];
+        tutorialGuide.querySelector('[data-action="tutorial-next"]').disabled = !step.complete();
+        const selector = typeof step.target === "function" ? step.target() : step.target;
+        const target = selector && screen.querySelector(selector);
+        const currentTarget = screen.querySelector(".tutorial-spotlight");
+        if (target !== currentTarget) {
+            currentTarget?.classList.remove("tutorial-spotlight");
+            target?.classList.add("tutorial-spotlight");
+        }
+    }
 
     boardEl.style.width = `${match.map.width * TILE_SIZE}px`;
     boardEl.style.height = `${match.map.height * TILE_SIZE}px`;
@@ -533,6 +623,7 @@ export function renderGameScreen(root, navState) {
     });
 
     const leaveCurrentGame = () => {
+        if (gameState.tutorialMode) finishTutorial();
         stopAnimationLoop();
         window.clearTimeout(onlineSyncTimeout);
         onlineSyncTimeout = null;
@@ -551,6 +642,7 @@ export function renderGameScreen(root, navState) {
             leaveCurrentGame();
             return;
         }
+        if (gameState.tutorialMode) finishTutorial();
         clearSavedGame();
         match.gameOver = "lose";
         match.winnerId = null;
@@ -561,7 +653,7 @@ export function renderGameScreen(root, navState) {
     screen.querySelector('[data-action="main-menu"]')?.addEventListener("click", leaveCurrentGame);
     screen.querySelector('[data-action="back-to-start"]').addEventListener("click", leaveCurrentGame);
 
-    startAnimationLoop(boardEl);
+    startAnimationLoop(boardEl, tutorialController);
     if (onlineGame) {
         window.clearTimeout(onlineSyncTimeout);
         if (navState.onlineRole === "guest") {
@@ -1647,7 +1739,7 @@ function showGameOver(gameOverEl) {
 }
 
 function recordCompletedMatch(gameOverEl) {
-    if (match.resultRecorded || !match.map?.id) return;
+    if (match.resultRecorded || match.tutorialMode || !match.map?.id) return;
     match.resultRecorded = true;
     saveCurrentMatch();
     const status = gameOverEl.querySelector(".game-over-screen__profile-status");
@@ -1690,7 +1782,7 @@ function recordCompletedMatch(gameOverEl) {
 // Baut die Karte NICHT jeden Frame neu auf — aktualisiert nur die
 // Sprite-Darstellung bestehender Unit-Elemente (siehe updateUnitSprites).
 
-function startAnimationLoop(boardEl) {
+function startAnimationLoop(boardEl, tutorialController = null) {
     lastFrameTime = performance.now();
     let economyElapsed = 0;
     let botElapsed = 0;
@@ -1702,6 +1794,7 @@ function startAnimationLoop(boardEl) {
     const step = (time) => {
         const dt = Math.min(100, time - lastFrameTime);
         lastFrameTime = time;
+        tutorialController?.update();
         const remoteGuest = isOnlineGuest();
         if (!remoteGuest && !match.gameOver) match.elapsedSeconds = (match.elapsedSeconds || 0) + dt / 1000;
         if (!remoteGuest && !match.gameOver && advanceResearch(dt)) saveCurrentMatch();
@@ -1753,7 +1846,8 @@ function startAnimationLoop(boardEl) {
             showGameOver(boardEl.closest(".game-screen").querySelector(".game-over-screen"));
             return;
         }
-        botElapsed += dt;
+        if (tutorialController?.active) botElapsed = 0;
+        else botElapsed += dt;
         if (botElapsed >= 2300 && !match.gameOver) {
             botElapsed = 0;
             match.players.filter((player) => !player.isHuman).forEach((player) => resetActionsForNewTurn(player.id));

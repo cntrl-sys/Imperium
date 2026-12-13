@@ -120,6 +120,7 @@ export function initMatch(nationId, mapId, options = {}) {
     match.visibility = null;
     match.gameOver = null;
     match.online = null;
+    match.tutorialMode = Boolean(options.tutorial);
     match.winnerId = null;
     match.events = [];
     match.combatVisuals = [];
@@ -149,6 +150,14 @@ export function initMatch(nationId, mapId, options = {}) {
                 });
             }
         }
+    }
+
+    if (options.tutorial) {
+        const player = getPlayerById("player");
+        if (player) Object.assign(player.resources, { gold: 250, wood: 30, stone: 30, wheat: 20 });
+        const capital = getCapitalByOwner("player");
+        const workerTile = capital && getNearbyFreeLand(capital);
+        if (workerTile) spawnUnitInternal("player", "worker", workerTile.x, workerTile.y);
     }
 
     return match;

@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Imperivm – Einheiten-Übersicht</title>
+<style>
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #14191f;
+    color: #e6edf3;
+    margin: 0;
+    padding: 32px;
+  }
+  header {
+    max-width: 1200px;
+    margin: 0 auto 28px auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    border-bottom: 1px solid #2d3640;
+    padding-bottom: 20px;
+  }
+  h1 {
+    margin: 0 0 6px 0;
+    font-size: 1.6rem;
+    color: #f0d76a;
+  }
+  p.subtitle {
+    margin: 0;
+    color: #8b949e;
+    font-size: 0.95rem;
+  }
+  .controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  button {
+    background: #212830;
+    color: #e6edf3;
+    border: 1px solid #36414d;
+    padding: 8px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.85rem;
+    transition: 0.15s;
+  }
+  button:hover { background: #2c3540; }
+  button.active {
+    border-color: #f0d76a;
+    background: #2d2a1e;
+    color: #f0d76a;
+  }
+  .grid {
+    max-width: 1200px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: 20px;
+  }
+  .card {
+    background: #1c222b;
+    border: 1px solid #2d3640;
+    border-radius: 10px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .unit-name {
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: #ffffff;
+  }
+  .unit-id {
+    font-family: monospace;
+    font-size: 0.8rem;
+    color: #8b949e;
+    background: #14191f;
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+  .views {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  .view-box {
+    background: #242d38;
+    background-image: radial-gradient(#323e4d 1px, transparent 1px);
+    background-size: 12px 12px;
+    border: 1px solid #303a46;
+    border-radius: 8px;
+    padding: 10px 6px 8px 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .view-box svg {
+    width: 84px;
+    height: 112px;
+    shape-rendering: crispEdges;
+  }
+  .view-label {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #9ba6b2;
+  }
+  .tags {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+  }
+  .tag {
+    background: #262f3a;
+    color: #b8c4d0;
+    padding: 3px 8px;
+    border-radius: 4px;
+  }
+  @media print {
+    body { background: #fff; color: #000; }
+    .card { border: 1px solid #ccc; background: #f9f9f9; break-inside: avoid; }
+    .view-box { background: #eee; border-color: #ccc; }
+    .controls { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Imperivm – Pixel-Art Einheitenkatalog</h1>
+    <p class="subtitle">1:1 gerendert aus den SVG-Koordinaten (32×48 Pixel-Raster, Crisp Edges)</p>
+  </div>
+  <div class="controls" id="tintControls">
+    <button class="active" data-tint="raw">Rohling (Magenta)</button>
+    <button data-tint="rome">Rot (Rom)</button>
+    <button data-tint="carthage">Blau (Karthago)</button>
+    <button data-tint="egypt">Gold (Ägypten)</button>
+    <button data-tint="china">Grün (China)</button>
+  </div>
+</header>
+
+<div class="grid" id="grid"></div>
+
+<script>
+const TINTS = {
+  raw:      { base: "#ff00ff", shadow: "#280028", light: "#ff6eff" },
+  rome:     { base: "#c83232", shadow: "#5e1212", light: "#f06868" },
+  carthage: { base: "#2b6cb0", shadow: "#122c4a", light: "#63b3ed" },
+  egypt:    { base: "#d69e2e", shadow: "#5c400a", light: "#f6e05e" },
+  china:    { base: "#2f855a", shadow: "#113824", light: "#68d391" }
+};
+
+const UNIT_META = [
+  { id: "soldier",        title: "Soldat",          kind: "human",  mat: "steel",   tool: "sword",   kindLabel: "Mensch", matLabel: "Stahl",  toolLabel: "Schwert & Schild" },
+  { id: "archer",         title: "Bogenschütze",    kind: "human",  mat: "leather", tool: "bow",     kindLabel: "Mensch", matLabel: "Leder",  toolLabel: "Bogen & Köcher" },
+  { id: "worker",         title: "Arbeiter",        kind: "human",  mat: "ochre",   tool: "pick",    kindLabel: "Mensch", matLabel: "Ocker",  toolLabel: "Spitzhacke & Tasche" },
+  { id: "minotaur",       title: "Minotaurus",      kind: "beast",  mat: "bronze",  tool: "axe",     kindLabel: "Bestie", matLabel: "Bronze", toolLabel: "Streitaxt & Hörner" },
+  { id: "hunter",         title: "Jäger",           kind: "human",  mat: "forest",  tool: "spear",   kindLabel: "Mensch", matLabel: "Wald",   toolLabel: "Speer" },
+  { id: "dragon-war",     title: "Kriegsdrache",    kind: "dragon", mat: "jade",    tool: "claw",    kindLabel: "Drache", matLabel: "Jade",   toolLabel: "Klauen" },
+  { id: "dragon-express", title: "Eildrache",       kind: "dragon", mat: "jade",    tool: "wing",    kindLabel: "Drache", matLabel: "Jade",   toolLabel: "Schwingen" },
+  { id: "dragon-trade",   title: "Handelsdrache",   kind: "dragon", mat: "jade",    tool: "satchel", kindLabel: "Drache", matLabel: "Jade",   toolLabel: "Satteltasche" },
+  { id: "warship",        title: "Kriegsschiff",    kind: "ship",   mat: "navy",    tool: "spear",   kindLabel: "Schiff", matLabel: "Marine", toolLabel: "Speere / Rammsporn" },
+  { id: "merchant_ship",  title: "Handelsschiff",   kind: "ship",   mat: "navy",    tool: "cargo",   kindLabel: "Schiff", matLabel: "Marine", toolLabel: "Frachtkisten" }
+];
+
+function rect(x, y, w, h, color) {
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${color}" />`;
+}
+
+function generateUnitArt(kind, material, tool, frame, anim, direction) {
+  const shift = (anim === "walk") ? ((frame % 2 !== 0 ? -1 : 1) * 2) : 0;
+  const bounce = (anim === "idle") ? (frame % 2) : 0;
+  const hit = ((anim === "attack" && frame >= 2) ? 2 : 0) + ((anim === "damage") ? 2 : 0);
+  const metals = {
+    steel: "#9caabd", leather: "#876448", ochre: "#b8873d",
+    bronze: "#c68c49", forest: "#647450", jade: "#53ad88", navy: "#445b79"
+  };
+  const metal = metals[material];
+  const dark = "#242b35", edge = "#121820", skin = "#d5a77e";
+  const TINT_RAW = { shadow: "#280028", base: "#ff00ff", light: "#ff6eff" };
+  let p = [];
+
+  if (kind === "ship") {
+    p.push(
+      rect(-16, 8, 32, 4, "#713e2d"), rect(-13, 12, 26, 3, "#4b3029"),
+      rect(-8, -14, 2, 22, "#503e2f"), rect(-6, -12, 12, 16, "#e8dfc5"),
+      rect(-4, -10, 8, 12, "#cfc6ad"), rect(-8, -15, 7, 2, "#b8473e"),
+      rect(-13, 9, 5, 2, "#a36a42"), rect(7, 9, 5, 2, "#a36a42")
+    );
+    if (tool === "cargo") {
+      p.push(rect(-5, 4, 7, 5, "#9e6c3e"), rect(3, 5, 6, 4, "#b88a51"), rect(-4, 5, 5, 1, "#d7b56d"));
+    } else {
+      p.push(rect(8, 2, 2, 7, "#594936"), rect(10, 2, 2, 7, "#594936"));
+    }
+    return p.join("");
+  }
+
+  if (kind === "dragon") {
+    const flap = (anim === "idle") ? 0 : ((frame % 3) - 1) * 2;
+    p.push(
+      rect(-12, -7 - flap, 10, 3, "#32735d"), rect(-17, -11 - flap, 7, 4, "#32735d"),
+      rect(2, -7 + flap, 10, 3, "#32735d"), rect(10, -11 + flap, 7, 4, "#32735d"),
+      rect(-9, -5, 18, 10, "#42a77f"), rect(-5, -2, 10, 5, "#e0bd72"),
+      rect(6, -8, 8, 4, "#42a77f"), rect(12, -10, 5, 4, "#42a77f"),
+      rect(15, -8, 2, 2, "#f0d76a"), rect(-8, 4, 3, 6, "#28735e"), rect(4, 4, 3, 6, "#28735e"),
+      rect(-13, -4, 5, 2, "#28735e")
+    );
+    if (tool === "satchel") p.push(rect(3, -1, 5, 6, "#a67443"), rect(4, 0, 3, 1, "#e0bd72"));
+    if (tool === "claw") p.push(rect(10, -2 - hit, 6, 2, "#e4d5be"));
+    return p.join("");
+  }
+
+  const cloak = TINT_RAW.base;
+  if (direction === 0) {
+    p.push(
+      rect(-9, -5 - bounce, 18, 19, cloak),
+      rect(-11, -2, 22, 13, TINT_RAW.shadow),
+      rect(-8, -4, 16, 3, TINT_RAW.light)
+    );
+  } else {
+    p.push(
+      rect(-8, -5 - bounce, 16, 17, cloak),
+      rect(-8, -5, 4, 15, TINT_RAW.shadow),
+      rect(4, -5, 4, 15, TINT_RAW.light)
+    );
+  }
+
+  p.push(
+    rect(-7, 12 + shift, 5, 9, dark), rect(2, 12 - shift, 5, 9, dark),
+    rect(-8, 20 + shift, 7, 3, edge), rect(1, 20 - shift, 8, 3, edge),
+    rect(-6, 13 + shift, 2, 5, "#414c57"), rect(3, 13 - shift, 2, 5, "#414c57"),
+    rect(-9, 21 + shift, 8, 2, "#8e7553"), rect(0, 21 - shift, 9, 2, "#8e7553")
+  );
+
+  p.push(
+    rect(-7, -15 - bounce, 14, 11, skin), rect(-7, -11 - bounce, 14, 2, "#b87f63"),
+    rect(-9, -19 - bounce, 18, 7, metal), rect(-8, -18 - bounce, 15, 2, "#d1d5c7"),
+    rect(-7, -21 - bounce, 14, 3, edge), rect(-4, -17 - bounce, 2, 2, "#f5e8c5"),
+    rect(3, -17 - bounce, 2, 2, "#f5e8c5"), rect(-9, -13 - bounce, 2, 3, "#9f7159"),
+    rect(7, -13 - bounce, 2, 3, "#9f7159")
+  );
+
+  if (direction === 2) {
+    p.push(rect(7, -14 - bounce, 3, 2, "#e0b28d"), rect(4, -17 - bounce, 2, 2, "#514638"));
+  } else if (direction === 1 || direction === 3) {
+    p.push(rect(4, -17 - bounce, 2, 2, "#514638"));
+  }
+  if (direction === 0) {
+    p.push(rect(-6, -14, 12, 10, metal));
+  }
+
+  p.push(
+    rect(-11, -4, 5, 5, metal), rect(6, -4, 5, 5, metal), rect(-7, 8, 14, 2, "#d4b765"),
+    rect(-10, -3, 3, 2, "#d5d7ce"), rect(7, -3, 3, 2, "#d5d7ce"),
+    rect(-5, -2, 2, 8, "#f4d98d"), rect(3, 1, 2, 5, "#73533b"),
+    rect(-2, -4, 4, 2, "#d4d2bd"), rect(-2, 5, 4, 2, "#232b31"),
+    rect(-6, -3, 2, 9, TINT_RAW.light), rect(5, -2, 1, 8, TINT_RAW.shadow),
+    rect(-4, 0, 2, 1, "#eee3c7"), rect(2, 2, 2, 1, "#eee3c7"),
+    rect(-1, -2, 2, 2, "#d6bd79"), rect(-1, 4, 2, 2, "#d6bd79")
+  );
+
+  if (tool === "sword") {
+    p.push(
+      rect(-14, 0, 7, 8, "#42586a"), rect(-13, 1, 5, 6, "#8097a1"),
+      rect(-12, 2, 3, 4, "#394b5a"), rect(-15, 3, 2, 2, "#cfb978")
+    );
+  } else if (tool === "pick") {
+    p.push(
+      rect(-13, -6, 5, 9, "#8e6540"), rect(-12, -7, 3, 2, "#b38a5c"),
+      rect(-5, -1, 10, 10, "#a57d4b"), rect(-4, 0, 8, 2, "#d1ac70"),
+      rect(-2, 1, 2, 7, "#705137")
+    );
+  } else if (tool === "spear") {
+    p.push(
+      rect(-12, -6, 4, 4, "#526346"), rect(8, -3, 4, 3, "#738358"),
+      rect(-4, -6, 2, 2, "#bbc2a2"), rect(2, 7, 2, 2, "#bbc2a2")
+    );
+  }
+
+  if (kind === "beast") {
+    p.push(
+      rect(-14, -16, 5, 5, "#d9c9a8"), rect(9, -16, 5, 5, "#d9c9a8"),
+      rect(-12, -10, 24, 14, "#a76d3e"), rect(-3, -4, 6, 3, "#d7ad70")
+    );
+  }
+
+  const arm_y = -1 - hit + (anim === "walk" ? shift : 0);
+  if (tool === "bow") {
+    p.push(
+      rect(10, -8, 2, 18, "#ad7642"), rect(12, -7, 1, 16, "#e7d9b8"),
+      rect(-14, arm_y, 5, 3, skin), rect(-11, arm_y - 2, 2, 9, "#ad7642"), rect(-13, arm_y + 1, 4, 2, "#e7d9b8"),
+      rect(9, -9, 4, 2, "#d3a958"), rect(13, -7, 1, 5, "#f3ead4"),
+      rect(4, 1, 3, 4, "#9f754e"), rect(5, 2, 1, 2, "#d7b17c")
+    );
+  } else if (tool === "pick") {
+    p.push(
+      rect(10, -13 - hit, 2, 24, "#805736"), rect(6, -15 - hit, 12, 3, "#b7c1c3"),
+      rect(7, -16 - hit, 2, 2, "#d5dedc"), rect(-13, 1, 5, 3, skin)
+    );
+  } else if (tool === "spear") {
+    p.push(
+      rect(11, -22 - hit, 2, 34, "#9b6c43"), rect(9, -24 - hit, 6, 4, "#d5dedc"),
+      rect(9, -20 - hit, 6, 1, "#8a969b")
+    );
+  } else if (tool === "axe") {
+    p.push(
+      rect(11, -16 - hit, 2, 27, "#805736"), rect(7, -17 - hit, 9, 6, "#c4c9c5"),
+      rect(7, -17 - hit, 3, 6, "#e2e2d5")
+    );
+  } else {
+    p.push(
+      rect(11, -10 - hit, 2, 21, "#78563d"), rect(9, -15 - hit, 6, 8, "#bdc6c8"),
+      rect(10, -16 - hit, 4, 2, "#e7e2cc")
+    );
+  }
+
+  if (tool === "sword") {
+    p.push(
+      rect(-14, -8, 4, 13, "#a97a48"), rect(-13, -11, 2, 4, "#d9ddda"),
+      rect(-15, -10, 4, 2, "#d9b968"), rect(-12, -10, 1, 12, "#f2f0e3"),
+      rect(-11, -8, 1, 8, "#b9c5cb"), rect(-13, 3, 3, 2, "#55402f")
+    );
+  }
+
+  return p.join("");
+}
+
+let currentTint = "raw";
+
+function applyTint(svgString, tintKey) {
+  const t = TINTS[tintKey];
+  return svgString
+    .replaceAll("#ff00ff", t.base)
+    .replaceAll("#280028", t.shadow)
+    .replaceAll("#ff6eff", t.light);
+}
+
+function renderGrid() {
+  const grid = document.getElementById("grid");
+  grid.innerHTML = "";
+
+  UNIT_META.forEach(unit => {
+    const frontSvg  = applyTint(generateUnitArt(unit.kind, unit.mat, unit.tool, 0, "idle", 2), currentTint);
+    const backSvg   = applyTint(generateUnitArt(unit.kind, unit.mat, unit.tool, 0, "idle", 0), currentTint);
+    const attackSvg = applyTint(generateUnitArt(unit.kind, unit.mat, unit.tool, 2, "attack", 2), currentTint);
+
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `
+      <div class="card-header">
+        <span class="unit-name">${unit.title}</span>
+        <span class="unit-id">${unit.id}</span>
+      </div>
+      <div class="views">
+        <div class="view-box">
+          <svg viewBox="-18 -26 36 52">
+            <ellipse cx="0" cy="23" rx="12" ry="3" fill="#17201d" opacity="0.45"/>
+            ${frontSvg}
+          </svg>
+          <span class="view-label">Front</span>
+        </div>
+        <div class="view-box">
+          <svg viewBox="-18 -26 36 52">
+            <ellipse cx="0" cy="23" rx="12" ry="3" fill="#17201d" opacity="0.45"/>
+            ${backSvg}
+          </svg>
+          <span class="view-label">Rücken</span>
+        </div>
+        <div class="view-box">
+          <svg viewBox="-18 -26 36 52">
+            <ellipse cx="0" cy="23" rx="12" ry="3" fill="#17201d" opacity="0.45"/>
+            ${attackSvg}
+          </svg>
+          <span class="view-label">Angriff</span>
+        </div>
+      </div>
+      <div class="tags">
+        <span class="tag">Typ: ${unit.kindLabel}</span>
+        <span class="tag">Stil: ${unit.matLabel}</span>
+        <span class="tag">Ausrüstung: ${unit.toolLabel}</span>
+      </div>
+    `;
+    grid.appendChild(card);
+  });
+}
+
+document.getElementById("tintControls").addEventListener("click", (e) => {
+  if (e.target.tagName !== "BUTTON") return;
+  document.querySelectorAll("#tintControls button").forEach(b => b.classList.remove("active"));
+  e.target.classList.add("active");
+  currentTint = e.target.dataset.tint;
+  renderGrid();
+});
+
+renderGrid();
+</script>
+</body>
+</html>

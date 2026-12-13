@@ -2,6 +2,7 @@ import { maps } from "../data/worldMaps.js";
 import { nations } from "../data/nations.js";
 import { changeScreen, gameState } from "../game.js";
 import * as online from "../services/onlineService.js";
+import { startTutorial } from "../game/tutorial.js";
 
 export function renderOnlineScreen(root, state) {
     state.onlineLobbyId ||= localStorage.getItem("imperivm.online.lobby") || null;
@@ -162,6 +163,7 @@ export function renderOnlineScreen(root, state) {
         const preferredOptions = nations.map((nation) => `<option value="${attr(nation.id)}" ${nation.id === profile?.preferred_nation ? "selected" : ""}>${esc(nation.name)}</option>`).join("");
         content.innerHTML = `
             <div class="online-dashboard">
+                ${Number(profile?.games_played || 0) === 0 && !state.onlineLobbyId ? `<section class="online-card online-tutorial-card"><div class="online-card__eyebrow">Dein erster Schritt</div><h2>Neu bei Imperivm?</h2><p>Spiele das kurze Tutorial mit Hilfen zu Bewegung, Rohstoffen, Bauen und Kampf.</p><button class="btn btn--seal" data-action="start-tutorial">Tutorial spielen</button></section>` : ""}
                 <section class="online-card online-profile-card">
                     <div class="online-card__eyebrow">${isGuest ? "Gastprofil" : "Dein Imperivm-Profil"}</div>
                     <div class="online-profile-card__identity">
@@ -208,6 +210,7 @@ export function renderOnlineScreen(root, state) {
             say("Du bist abgemeldet.");
             renderAuth();
         });
+        content.querySelector('[data-action="start-tutorial"]')?.addEventListener("click", startTutorial);
         content.querySelector('[data-profile-form]').addEventListener("submit", async (event) => {
             event.preventDefault();
             const button = event.currentTarget.querySelector("button");
