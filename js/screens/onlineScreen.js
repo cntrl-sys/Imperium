@@ -63,7 +63,7 @@ export function renderOnlineScreen(root, state) {
             await renderDashboard(profile, session.user);
         } catch (error) {
             say(error.message || "Verbindung fehlgeschlagen.", true);
-            if (state.pendingInvite) renderGuestInviteError();
+            if (state.pendingInvite) renderGuestInviteError(error);
             else renderAuth();
         }
     }
@@ -78,11 +78,14 @@ export function renderOnlineScreen(root, state) {
         content.querySelector('[data-action="back"]').addEventListener("click", () => changeScreen("start"));
     }
 
-    function renderGuestInviteError() {
+    function renderGuestInviteError(error) {
+        const anonymousDisabled = error?.code === "anonymous_provider_disabled" || /anonymous sign-ins are disabled/i.test(error?.message || "");
         content.innerHTML = `
             <section class="online-card online-card--wide">
                 <h2>Einladung kann noch nicht geöffnet werden</h2>
-                <p>Das Projekt ist noch nicht erreichbar oder anonyme Gastanmeldungen sind noch nicht aktiviert. Der Einladungscode bleibt in der Adresszeile erhalten.</p>
+                ${anonymousDisabled
+                    ? `<p>Die Gastanmeldung ist im Imperivm-Supabase-Projekt ausgeschaltet. Aktiviere im Dashboard unter <strong>Authentication → Sign In / Providers → Anonymous Sign-Ins</strong> die Option für anonyme Nutzer. Danach kannst du diesen Einladungslink erneut öffnen.</p><p><a class="online-link" href="https://supabase.com/dashboard/project/gpnrqkgmdqtggkbyaywo/auth/providers" target="_blank" rel="noreferrer">Supabase Auth-Einstellungen öffnen ↗</a></p>`
+                    : `<p>${esc(error?.message || "Das Projekt ist nicht erreichbar.")} Der Einladungscode bleibt in der Adresszeile erhalten. Prüfe, ob anonyme Gastanmeldungen aktiviert sind, und versuche es erneut.</p>`}
                 <button class="btn btn--hud" data-action="try-again">Erneut versuchen</button>
             </section>`;
         content.querySelector('[data-action="try-again"]').addEventListener("click", loadPage);
