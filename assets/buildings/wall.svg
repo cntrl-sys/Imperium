@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none">
+<defs><linearGradient id="stone" x2="0" y2="1"><stop stop-color="#d5c7a6"/><stop offset="1" stop-color="#71634e"/></linearGradient><filter id="shadow"><feDropShadow dx="0" dy="4" stdDeviation="3" flood-color="#10130f" flood-opacity=".8"/></filter></defs>
+<ellipse cx="48" cy="79" rx="34" ry="9" fill="#10140f" fill-opacity=".72"/><g filter="url(#shadow)" stroke="#3b3327" stroke-width="3" stroke-linejoin="round">
+<path d="m12 61 36-17 36 17-36 20z" fill="#605541"/><path d="m12 50 36-17 36 17v12L48 79 12 62z" fill="url(#stone)"/><path d="m12 50 36-17 36 17-36 18z" fill="#c5b493"/>
+<path d="m18 46 8-4v8l-8 4zm17-8 8-4v8l-8 4zm17 0 8 4v8l-8-4zm17 8 8 4v8l-8-4z" fill="#e5d6b7"/><path d="m22 54 12 6m5-15 10 5m5 7 10 5m5-15 8 4" stroke="#7c6e57" stroke-width="2"/><path d="m12 61 36 18 36-17" stroke="#e7d8b8" stroke-opacity=".48" stroke-width="2"/>
+</g>
+</svg>

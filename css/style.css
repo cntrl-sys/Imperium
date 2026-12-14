@@ -536,6 +536,10 @@ button {
     transition: transform 0.55s var(--ease-elegant), filter 0.4s ease;
 }
 
+.map-tile--pixel-art .map-tile__image {
+    image-rendering: pixelated;
+}
+
 .map-tile:hover .map-tile__image,
 .map-tile--selected .map-tile__image {
     transform: scale(1.045);
@@ -846,36 +850,42 @@ button {
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #f0d78d;
-    font-size: 1.15rem;
     line-height: 1;
-    text-shadow: 0 2px 5px #10130d, 0 0 8px rgba(0, 0, 0, 0.9);
-    opacity: 0.92;
+    isolation: isolate;
+    opacity: 0.98;
+    transition: opacity 180ms ease, filter 180ms ease;
 }
 
-.resource-marker--gold {
-    color: #ffe184;
-    font-size: 1.35rem;
-    filter: drop-shadow(0 0 5px rgba(234, 176, 57, 0.88));
+.resource-marker__artwork {
+    display: block;
+    width: 58px;
+    height: 58px;
+    object-fit: contain;
+    image-rendering: pixelated;
+    filter: drop-shadow(0 3px 3px rgba(5, 10, 8, 0.72));
 }
 
 .resource-marker::after {
     content: attr(data-amount);
     position: absolute;
-    right: 5px;
-    bottom: 4px;
-    color: #fff1c6;
-    font: 700 0.56rem var(--font-display);
-    text-shadow: 0 1px 3px #000;
+    right: 4px;
+    bottom: 3px;
+    min-width: 20px;
+    padding: 2px 4px;
+    border: 1px solid rgba(235, 219, 180, 0.46);
+    border-radius: 2px;
+    background: rgba(17, 20, 15, 0.82);
+    color: #fff0c2;
+    font: 700 0.5rem/1 var(--font-display);
+    text-align: center;
+    letter-spacing: 0.01em;
+    text-shadow: 0 1px 2px #000;
 }
 
-.resource-marker--wood {
-    color: #b7d09a;
-}
-
-.resource-marker--stone {
-    color: #d4d1c2;
-}
+.resource-marker--gold::after { color: #f1cf70; border-color: rgba(227, 188, 94, .6); }
+.resource-marker--stone::after { color: #e2e0d6; }
+.resource-marker--wood::after { color: #c9dfa0; }
+.resource-marker--wheat::after { color: #f2d47f; }
 
 .tile-highlight {
     position: absolute;
@@ -944,6 +954,43 @@ button {
     border-style: dashed;
 }
 
+.structure-marker__artwork {
+    position: relative;
+    z-index: 1;
+    display: block;
+    width: 60px;
+    height: 60px;
+    object-fit: contain;
+    pointer-events: none;
+    filter: drop-shadow(0 3px 3px rgba(0,0,0,.8));
+    image-rendering: auto;
+}
+
+.structure-marker__artwork--building { width: 48px; height: 48px; }
+.structure-marker__fallback { position: relative; z-index: 1; color: #ead8a7; font-size: 1.5rem; text-shadow: 0 2px 3px #000; }
+.structure-marker__pennant {
+    position: absolute;
+    z-index: 3;
+    top: 4px;
+    right: 7px;
+    width: 2px;
+    height: 15px;
+    background: #e6d3a6;
+    box-shadow: 0 1px 2px #000;
+    pointer-events: none;
+}
+.structure-marker__pennant::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 2px;
+    width: 9px;
+    height: 7px;
+    background: var(--marker-color, #b8935a);
+    clip-path: polygon(0 0, 100% 12%, 72% 54%, 100% 100%, 0 85%);
+    box-shadow: 0 1px 2px #000;
+}
+
 .capital-siege__track {
     position: absolute;
     z-index: 2;
@@ -974,17 +1021,25 @@ button {
     z-index: 1;
     pointer-events: auto;
     margin: 6px;
-    width: 44px !important;
-    height: 44px !important;
-    border-radius: 8px;
-    border-width: 2px;
-    background: radial-gradient(circle at 35% 25%, rgba(55, 48, 36, 0.95), rgba(10, 8, 6, 0.92));
+    width: 52px !important;
+    height: 52px !important;
+    border-radius: 13px;
+    border-width: 1px;
+    background: linear-gradient(145deg, rgba(38, 42, 34, 0.95), rgba(11, 12, 10, 0.96));
     color: #ead8a7;
-    font-size: 1.55rem;
+    font-size: 1.4rem;
+    box-shadow: 0 4px 10px rgba(0,0,0,.68), inset 0 1px 0 rgba(255,244,208,.16), inset 0 -7px 12px rgba(0,0,0,.38);
+    transition: filter 140ms ease, transform 140ms ease;
+}
+
+.structure-marker--building:hover {
+    z-index: 5;
+    filter: brightness(1.16);
+    transform: translateY(-2px);
 }
 
 .structure-marker--type-wall {
-    border-radius: 4px;
+    border-radius: 9px;
     background: linear-gradient(135deg, #a99c7c, #4c493e 48%, #282820);
     box-shadow: 0 1px 4px #090907, inset 0 0 0 2px rgba(218, 203, 167, 0.3);
 }
@@ -995,6 +1050,10 @@ button {
     background: linear-gradient(90deg, #463626, #ad8243 45%, #463626);
     box-shadow: inset 0 0 0 3px rgba(30, 23, 16, 0.75), 0 2px 6px #080706;
 }
+
+.structure-marker--type-town { border-radius: 16px; }
+.structure-marker--capital { border-width: 2px; background: radial-gradient(circle at 42% 34%, rgba(243,217,161,.3), rgba(10,8,6,.45)); box-shadow: 0 4px 11px #000a, 0 0 13px color-mix(in srgb, var(--marker-color) 45%, transparent), inset 0 0 7px #0008; }
+.structure-marker--port { border-style: solid; background: radial-gradient(circle at 48% 65%, rgba(68,145,164,.4), rgba(10,20,22,.55)); box-shadow: 0 4px 11px #000a, 0 0 11px color-mix(in srgb, var(--marker-color) 35%, transparent); }
 
 .structure-marker--type-watchtower {
     border-radius: 8px 8px 4px 4px;
@@ -1050,17 +1109,23 @@ button {
 
 .building-marker__health {
     position: absolute;
+    z-index: 4;
     right: 2px;
     bottom: 2px;
     left: 2px;
-    height: 4px;
-    background: rgba(0, 0, 0, 0.85);
+    height: 5px;
+    overflow: hidden;
+    border: 1px solid rgba(255,255,255,.55);
+    border-radius: 5px;
+    background: rgba(0, 0, 0, 0.9);
 }
 
 .building-marker__health span {
     display: block;
     height: 100%;
-    background: linear-gradient(90deg, #8f3025, #d4b96b);
+    background: var(--marker-color, #65c979);
+    box-shadow: 0 0 5px var(--marker-color, #65c979);
+    transition: width 180ms ease;
 }
 
 .structure-marker--destroyed {

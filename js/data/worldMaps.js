@@ -2,6 +2,7 @@
 import { isGoldDeposit } from "./goldDeposits.js";
 import { SAPHIRMEER_WIDTH, SAPHIRMEER_HEIGHT, saphirmeerLandMask, saphirmeerFeatureMask, saphirmeerStarts } from "./saphirmeerTerrain.js";
 import { artworkTerrain, artworkIslandStarts } from "./mapArtworkTerrain.js";
+import { PIXEL_MAP_WIDTH, PIXEL_MAP_HEIGHT, pixelMapStarts, pixelMapTerrain } from "./pixelMapTerrain.js";
 
 export const MAP_WIDTH = 42;
 export const MAP_HEIGHT = 28;
@@ -9,7 +10,9 @@ export const ARCHIPELAGO_WIDTH = 84;
 export const ARCHIPELAGO_HEIGHT = 56;
 
 export function getMapDimensions(mapId) {
-    return mapId === "saphirmeer"
+    return mapId === "pixel-reich"
+        ? { width: PIXEL_MAP_WIDTH, height: PIXEL_MAP_HEIGHT }
+        : mapId === "saphirmeer"
         ? { width: SAPHIRMEER_WIDTH, height: SAPHIRMEER_HEIGHT }
         : mapId === "inselarchipel"
         ? { width: ARCHIPELAGO_WIDTH, height: ARCHIPELAGO_HEIGHT }
@@ -66,6 +69,14 @@ export const maps = [
         image: "assets/maps/map-flussdelta.png",
         description: "Ein verzweigtes Delta, dessen Flüsse drei Reiche voneinander trennen.",
         opponents: 3
+    },
+    {
+        id: "pixel-reich",
+        name: "Pixelreich",
+        image: "assets/maps/map-pixel-reich.svg",
+        description: "Handgepixelte Testkarte mit Flussfurten, bewaldeten Höhen und vier Reichen.",
+        opponents: 3,
+        pixelArt: true
     }
 ];
 
@@ -165,14 +176,17 @@ export function getMapSpawns(mapId, options = {}) {
     const map = getMapById(mapId);
     const { width, height } = getMapDimensions(mapId);
     const opponentCount = Math.max(1, Math.min(8, Number(options.opponentCount) || map.opponents));
+    const pixelStarts = mapId === "pixel-reich" ? pixelMapStarts : null;
     const archipelago = mapId === "inselarchipel" ? {
         player: artworkIslandStarts[0].capital,
         enemies: artworkIslandStarts.slice(1, opponentCount + 1).map((start) => start.capital)
     } : null;
     const illustratedStarts = mapId === "saphirmeer" ? saphirmeerStarts : null;
-    const playerCapital = archipelago?.player || { x: Math.floor(width / 2), y: height - 5 };
+    const playerCapital = pixelStarts ? pixelStarts[0] : archipelago?.player || { x: Math.floor(width / 2), y: height - 5 };
     const illustratedPlayer = illustratedStarts?.[0]?.capital;
-    const enemyCapitals = illustratedStarts
+    const enemyCapitals = pixelStarts
+        ? pixelStarts.slice(1, opponentCount + 1)
+        : illustratedStarts
         ? illustratedStarts.slice(1, opponentCount + 1).map((start) => start.capital)
         : archipelago?.enemies || getEnemyCapitals(opponentCount, width, height);
     const selectedPlayerCapital = illustratedPlayer || playerCapital;
@@ -243,6 +257,7 @@ function distanceTo(a, b) {
 function isBaseLand(mapId, x, y) {
     const { width, height } = getMapDimensions(mapId);
     if (x < 0 || y < 0 || x >= width || y >= height) return false;
+    if (mapId === "pixel-reich") return x > 0 && y > 0 && x < width - 1 && y < height - 1 && ["#", "b"].includes(pixelMapTerrain.land[y]?.[x]);
     if (artworkTerrain[mapId]) return artworkTerrain[mapId].land[y]?.[x] === "#";
     if (mapId === "saphirmeer") return saphirmeerLandMask[y]?.[x] === "#";
     if (mapId === "inselarchipel") return artworkTerrain[mapId]?.land[y]?.[x] === "#";
@@ -281,7 +296,10 @@ export function generateMapTiles(mapId, options = {}) {
     const tiles = Array.from({ length: height }, (_, y) =>
         Array.from({ length: width }, (_, x) => {
             const isBorder = !artworkTerrain[mapId] && mapId !== "saphirmeer" && (x === 0 || y === 0 || x === width - 1 || y === height - 1);
-            const terrain = isBorder ? "water" : artworkTerrain[mapId]
+            const maskCell = mapId === "pixel-reich" ? pixelMapTerrain.land[y][x] : null;
+            const terrain = isBorder ? "water" : mapId === "pixel-reich"
+                    ? (maskCell === "b" ? "bridge" : maskCell === "#" ? "land" : "water")
+                : artworkTerrain[mapId]
                     ? (artworkTerrain[mapId].land[y][x] === "#" ? "land" : "water")
                 : mapId === "inselarchipel"
                     ? (isArchipelagoLand(x, y, islands) ? "land" : "water")
@@ -289,7 +307,9 @@ export function generateMapTiles(mapId, options = {}) {
                     ? (saphirmeerLandMask[y][x] === "#" ? "land" : "water")
                     : pattern(x, y);
             const illustratedFeatures = { f: "forest", h: "highland", d: "sand", p: "plain" };
-            const feature = terrain !== "land" ? "water" : mapId === "saphirmeer"
+            const feature = terrain === "bridge" ? "bridge" : terrain !== "land" ? "water" : mapId === "pixel-reich"
+                ? ({ f: "forest", h: "highland", d: "sand", p: "plain" }[pixelMapTerrain.feature[y][x]] || "plain")
+                : mapId === "saphirmeer"
                 ? illustratedFeatures[saphirmeerFeatureMask[y][x]] || "plain"
                 : artworkTerrain[mapId]
                     ? illustratedFeatures[artworkTerrain[mapId].feature[y][x]] || "plain"
@@ -299,6 +319,16 @@ export function generateMapTiles(mapId, options = {}) {
         })
     );
 
+    if (mapId === "pixel-reich") {
+        for (const [x, y] of pixelMapTerrain.roads) {
+            const tile = tiles[y]?.[x];
+            if (tile?.terrain === "land") {
+                tile.feature = "road";
+                tile.resource = null;
+                tile.resourceAmount = 0;
+            }
+        }
+    }
     carveNavigableWaterways(tiles, mapId);
     for (const spawn of [spawns.player, ...spawns.enemies]) {
         forceTerrain(tiles, spawn.capital, "land");

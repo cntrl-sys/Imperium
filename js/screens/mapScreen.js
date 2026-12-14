@@ -49,6 +49,7 @@ export function renderMapScreen(root, state) {
     maps.forEach((map) => {
         const tile = document.createElement("button");
         tile.className = "map-tile";
+        if (map.pixelArt) tile.classList.add("map-tile--pixel-art");
         tile.type = "button";
         tile.dataset.mapId = map.id;
         tile.innerHTML = `

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none">
+<defs><linearGradient id="stone" x2="0" y2="1"><stop stop-color="#e4cf9d"/><stop offset="1" stop-color="#8d7048"/></linearGradient><linearGradient id="roof" x2="0" y2="1"><stop stop-color="#bd6950"/><stop offset="1" stop-color="#74362f"/></linearGradient><filter id="shadow"><feDropShadow dx="0" dy="4" stdDeviation="3" flood-color="#10130f" flood-opacity=".8"/></filter></defs>
+<ellipse cx="48" cy="80" rx="37" ry="9" fill="#10140f" fill-opacity=".75"/>
+<g filter="url(#shadow)" stroke="#34291f" stroke-width="3" stroke-linejoin="round">
+<path d="m9 72 39-17 39 17-39 17z" fill="#766047"/><path d="m14 68 34-15 34 15-34 15z" fill="url(#stone)"/><path d="m20 61 28-14 28 14-28 14z" fill="#bda477"/>
+<path d="M23 41h50v22H23z" fill="url(#stone)"/><path d="M19 40h58v6H19z" fill="#ead8ae"/>
+<path d="M28 34h40l8 7H20z" fill="url(#roof)"/><path d="m24 35 24-19 24 19z" fill="url(#roof)"/><path d="m48 16 24 19-24-5-24 5z" fill="#d3825d"/>
+<path d="M31 47v15m10-15v15m14-15v15m10-15v15" stroke="#55412e" stroke-width="5"/><path d="M46 51h5v12h-5z" fill="#473626"/>
+<path d="M48 9v12m0-12 12 4-12 4" stroke="#34291f"/><path d="M49 10v9l10-4z" fill="#e2bd65" stroke="none"/>
+</g><path d="M15 68 48 53m34 15L48 53" stroke="#f2dfb6" stroke-opacity=".45" stroke-width="2"/>
+</svg>

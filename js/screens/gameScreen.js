@@ -848,13 +848,13 @@ function drawTerrainMap(canvas) {
     const size = TILE_SIZE;
     const width = canvas.width;
     const height = canvas.height;
-    if (match.map.image?.endsWith(".png")) {
+    if (/\.(png|svg)$/i.test(match.map.image || "")) {
         ctx.fillStyle = "#16425a";
         ctx.fillRect(0, 0, width, height);
         const artwork = new Image();
         artwork.onload = () => {
-            if (!match.map?.image?.endsWith(".png") || !canvas.isConnected) return;
-            ctx.imageSmoothingEnabled = true;
+            if (!canvas.isConnected || new URL(match.map.image, document.baseURI).href !== artwork.src) return;
+            ctx.imageSmoothingEnabled = !match.map.image.endsWith(".svg");
             ctx.drawImage(artwork, 0, 0, width, height);
         };
         artwork.src = match.map.image;
@@ -1074,14 +1074,22 @@ function drawMinimap(context, viewport, canvas) {
 }
 
 function buildStructureMarker(structure, kind, symbol) {
-    const nation = getNationById(getPlayerById(structure.owner).nationId);
     const el = document.createElement("div");
     el.className = `structure-marker structure-marker--${kind}`;
     positionEl(el, structure.x, structure.y);
-    el.style.setProperty("--marker-color", nation ? nation.color : "#b8935a");
+    el.style.setProperty("--marker-color", getOwnerColor(structure.owner));
     el.dataset.owner = match.online?.canonicalToLocal?.[structure.owner] || structure.owner;
     el.dataset.kind = kind;
-    el.textContent = symbol;
+    const artwork = document.createElement("img");
+    artwork.className = "structure-marker__artwork";
+    artwork.alt = "";
+    artwork.draggable = false;
+    artwork.src = `assets/buildings/${kind}.svg`;
+    artwork.onerror = () => { artwork.onerror = null; const fallback = document.createElement("span"); fallback.className = "structure-marker__fallback"; fallback.textContent = symbol; artwork.replaceWith(fallback); };
+    el.appendChild(artwork);
+    const pennant = document.createElement("span");
+    pennant.className = "structure-marker__pennant";
+    el.appendChild(pennant);
     if (kind === "capital") {
         const track = document.createElement("span");
         track.className = "capital-siege__track";
@@ -1095,7 +1103,6 @@ function buildStructureMarker(structure, kind, symbol) {
 
 function buildBuildingMarker(building) {
     const type = buildingTypes.find((entry) => entry.id === building.typeId);
-    const nation = getNationById(getPlayerById(building.owner)?.nationId);
     const marker = document.createElement("div");
     marker.className = "structure-marker structure-marker--building";
     marker.dataset.buildingId = building.id;
@@ -1103,13 +1110,23 @@ function buildBuildingMarker(building) {
     marker.dataset.typeId = building.typeId;
     marker.classList.add(`structure-marker--type-${building.typeId}`);
     positionEl(marker, building.x, building.y);
-    marker.style.setProperty("--marker-color", nation?.color || "#b8935a");
+    marker.style.setProperty("--marker-color", getOwnerColor(building.owner));
     marker.title = `${type?.name || "Gebäude"} · ${building.health}/${building.maxHealth} LP`;
-    marker.textContent = type?.symbol || "⌂";
+    const artwork = document.createElement("img");
+    artwork.className = "structure-marker__artwork structure-marker__artwork--building";
+    artwork.alt = "";
+    artwork.draggable = false;
+    artwork.src = `assets/buildings/${building.typeId}.svg`;
+    artwork.onerror = () => { artwork.onerror = null; const fallback = document.createElement("span"); fallback.className = "structure-marker__fallback"; fallback.textContent = type?.symbol || "⌂"; artwork.replaceWith(fallback); };
+    marker.appendChild(artwork);
+    const pennant = document.createElement("span");
+    pennant.className = "structure-marker__pennant";
+    marker.appendChild(pennant);
     const health = document.createElement("span");
     health.className = "building-marker__health";
     const fill = document.createElement("span");
     fill.style.width = `${Math.max(0, (building.health / building.maxHealth) * 100)}%`;
+    fill.style.backgroundColor = getOwnerColor(building.owner);
     health.appendChild(fill);
     marker.appendChild(health);
     if (building.destroyed) marker.classList.add("structure-marker--destroyed");
@@ -1120,16 +1137,23 @@ function renderResourceMarkers(boardEl) {
     const layer = boardEl.querySelector(".resource-layer");
     if (!layer) return;
     layer.innerHTML = "";
-    const symbols = { gold: "◈", wheat: "✦", wood: "♣", stone: "◆" };
+    const labels = { gold: "Goldader", wheat: "Getreidefeld", wood: "Holzvorrat", stone: "Steinvorkommen" };
     match.tiles.flat().forEach((tile) => {
         if (!tile.resource || tile.resourceAmount <= 0 || !isExploredByPlayer(tile.x, tile.y)) return;
         const marker = document.createElement("div");
         marker.className = `resource-marker resource-marker--${tile.resource}`;
-        marker.textContent = symbols[tile.resource];
+        const artwork = document.createElement("img");
+        artwork.className = "resource-marker__artwork";
+        artwork.src = `assets/resources/${tile.resource}.svg`;
+        artwork.alt = labels[tile.resource] || tile.resource;
+        artwork.draggable = false;
+        marker.appendChild(artwork);
         marker.dataset.amount = String(tile.resource === "gold" ? tile.resourceAmount * 8 : tile.resourceAmount);
+        marker.setAttribute("role", "img");
+        marker.setAttribute("aria-label", marker.dataset.amount + " " + (labels[tile.resource] || tile.resource));
         marker.title = tile.resource === "gold"
-            ? `Goldader · ${tile.resourceAmount * 8} Gold verbleiben · Arbeiter sammelt je nach Ausbildung 8–12 Gold je 10 Sekunden`
-            : `${tile.resource}: ${tile.resourceAmount} verbleiben`;
+            ? `${labels.gold} · ${tile.resourceAmount * 8} Gold verbleiben · Arbeiter sammelt je nach Ausbildung 8–12 Gold je 10 Sekunden`
+            : `${labels[tile.resource] || tile.resource} · ${tile.resourceAmount} verbleiben`;
         positionEl(marker, tile.x, tile.y);
         layer.appendChild(marker);
     });
@@ -1559,8 +1583,7 @@ function updateStructureMarkers(boardEl) {
         marker.hidden = !structure || !Number.isFinite(structure.x) || !Number.isFinite(structure.y) ||
             (marker.dataset.owner !== "player" && !isVisibleToPlayer(structure.x, structure.y));
         if (structure && Number.isFinite(structure.x) && Number.isFinite(structure.y)) positionEl(marker, structure.x, structure.y);
-        const ownerNation = getNationById(getPlayerById(structure?.owner)?.nationId);
-        if (ownerNation) marker.style.setProperty("--marker-color", ownerNation.color);
+        if (structure) marker.style.setProperty("--marker-color", getOwnerColor(structure.owner));
         marker.classList.toggle("structure-marker--destroyed", marker.dataset.kind === "capital" && capital?.destroyed);
         if (marker.dataset.kind === "capital" && capital) {
             const percent = Math.max(0, Math.min(100, ((capital.siegeProgress || 0) / 30_000) * 100));
@@ -1581,15 +1604,17 @@ function updateStructureMarkers(boardEl) {
             markerLayer.appendChild(marker);
         }
         positionEl(marker, building.x, building.y);
-        const ownerNation = getNationById(getPlayerById(building.owner)?.nationId);
-        if (ownerNation) marker.style.setProperty("--marker-color", ownerNation.color);
+        marker.style.setProperty("--marker-color", getOwnerColor(building.owner));
         marker.classList.toggle("structure-marker--destroyed", building.destroyed);
         marker.hidden = (building.owner !== "player" && !isVisibleToPlayer(building.x, building.y)) ||
             (building.destroyed && match.buildings.some((other) => !other.destroyed && other.x === building.x && other.y === building.y));
         const type = buildingTypes.find((entry) => entry.id === building.typeId);
         marker.title = `${type?.name || "Gebäude"} · ${building.health}/${building.maxHealth} LP`;
         const fill = marker.querySelector(".building-marker__health span");
-        if (fill) fill.style.width = `${Math.max(0, (building.health / building.maxHealth) * 100)}%`;
+        if (fill) {
+            fill.style.width = `${Math.max(0, (building.health / building.maxHealth) * 100)}%`;
+            fill.style.backgroundColor = getOwnerColor(building.owner);
+        }
     });
 }
 

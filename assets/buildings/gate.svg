@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none">
+<defs><linearGradient id="stone" x2="0" y2="1"><stop stop-color="#d7c8a7"/><stop offset="1" stop-color="#776348"/></linearGradient><linearGradient id="wood" x2="0" y2="1"><stop stop-color="#b7824e"/><stop offset="1" stop-color="#593a28"/></linearGradient><filter id="shadow"><feDropShadow dx="0" dy="4" stdDeviation="3" flood-color="#10130f" flood-opacity=".8"/></filter></defs>
+<ellipse cx="48" cy="81" rx="37" ry="8" fill="#10140f" fill-opacity=".75"/><g filter="url(#shadow)" stroke="#34291f" stroke-width="3" stroke-linejoin="round">
+<path d="m8 70 17-8 23 10-17 9zm40 2 23-10 17 8-23 11z" fill="#746148"/><path d="M9 49h17v18H9zm61 0h17v18H70z" fill="url(#stone)"/><path d="M6 47h23v6H6zm61 0h23v6H67z" fill="#e6d6b2"/><path d="M27 70V50a21 21 0 0 1 42 0v20z" fill="#51402f"/><path d="M31 68V50a17 17 0 0 1 34 0v18z" fill="url(#wood)"/><path d="M32 50h32M40 39v29m8-31v31m8-29v29" stroke="#553723" stroke-width="3"/><path d="M35 49h26" stroke="#e0b675"/><path d="M48 25v10" stroke="#e2c888" stroke-width="4"/>
+</g><path d="M12 56h11m52 0h11" stroke="#efe0bd" stroke-opacity=".55" stroke-width="2"/>
+</svg>
