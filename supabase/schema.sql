@@ -184,6 +184,7 @@ $$;
 
 revoke all on function private.is_lobby_member(uuid), private.is_lobby_host(uuid), private.has_lobby_invite(uuid) from public, anon;
 grant execute on function private.is_lobby_member(uuid), private.is_lobby_host(uuid), private.has_lobby_invite(uuid) to authenticated;
+grant usage on schema private to authenticated;
 
 alter table public.profiles enable row level security;
 alter table public.follows enable row level security;
