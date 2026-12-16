@@ -137,7 +137,12 @@ export function renderGameScreen(root, navState) {
         </div>
         <div class="game-controls-hint">Truppen sammeln · mindestens 3 Kämpfer belagern Hauptstädte · Jäger erkunden weiter</div>
         <div class="hud-bottom-right"><span class="realtime-indicator"><i></i> ${onlineGame ? "Verbinde Mehrspieler …" : "Echtzeit"}</span>${onlineGame ? "" : `<button class="btn btn--hud" data-action="toggle-pause">Pause</button>`}<button class="btn btn--hud game-menu-button" data-action="open-game-menu">Menü</button></div>
-        <div class="online-sync-overlay" ${onlineGame && navState.onlineRole === "guest" ? "" : "hidden"}><span>Gemeinsame Partie wird synchronisiert …</span></div>
+        <div class="online-sync-overlay" ${onlineGame && navState.onlineRole === "guest" ? "" : "hidden"}>
+            <section class="online-sync-overlay__panel" role="status" aria-live="polite">
+                <span class="online-sync-overlay__message">Gemeinsame Partie wird synchronisiert …</span>
+                <button class="btn btn--hud" data-action="leave-online-game">Lobby verlassen</button>
+            </section>
+        </div>
 
         ${onlineGame ? "" : `<div class="game-paused-overlay" hidden><section class="game-paused-overlay__panel" role="dialog" aria-modal="true" aria-labelledby="game-paused-title"><h2 id="game-paused-title">Spiel pausiert</h2><p>Spielzeit, Kämpfe und Rohstoffproduktion stehen still.</p><button class="btn btn--seal" data-action="resume-paused-game">Fortsetzen</button></section></div>`}
 
@@ -157,7 +162,7 @@ export function renderGameScreen(root, navState) {
                 <h2 id="game-menu-title">Spielmenü</h2>
                 <p>${onlineGame ? "Du kannst die Mehrspieler-Verbindung jederzeit verlassen." : "Dein Einzelspiel wird laufend gespeichert und kann später fortgesetzt werden."}</p>
                 <button class="btn btn--seal" data-action="resume-game">Weiter spielen</button>
-                <button class="btn btn--hud" data-action="leave-game">${onlineGame ? "Verbindung trennen und Hauptmenü" : "Partie aufgeben"}</button>
+                <button class="btn btn--hud" data-action="leave-game">${onlineGame ? "Lobby verlassen" : "Partie aufgeben"}</button>
                 ${onlineGame ? "" : `<button class="online-link" data-action="main-menu">Zum Hauptmenü</button>`}
             </section>
         </div>
@@ -677,11 +682,40 @@ export function renderGameScreen(root, navState) {
         window.clearTimeout(onlineSyncTimeout);
         onlineSyncTimeout = null;
         if (match.online) void disconnectOnlineGame();
-        gameState.onlineLobbyId = null; gameState.onlineInviteCode = null; gameState.onlineRole = null; gameState.onlineProfileId = null;
+        gameState.onlineLobbyId = null; gameState.onlineChannelToken = null; gameState.onlineInviteCode = null; gameState.onlineRole = null; gameState.onlineProfileId = null;
         gameState.onlinePlayers = []; gameState.onlineSeat = null;
         localStorage.removeItem("imperivm.online.lobby");
         localStorage.removeItem("imperivm.online.invite");
         changeScreen("start");
+    };
+
+    const leaveOnlineGame = async (button) => {
+        if (button) button.disabled = true;
+        const lobbyId = match.online?.lobbyId || gameState.onlineLobbyId;
+        stopAnimationLoop();
+        window.clearTimeout(onlineSyncTimeout);
+        onlineSyncTimeout = null;
+        try { await disconnectOnlineGame(); }
+        catch (error) { console.warn("Realtime-Verbindung ließ sich nicht sauber schließen.", error); }
+        try {
+            if (lobbyId) await online.leaveLobby(lobbyId);
+        } catch (error) {
+            // Still leave this screen if the connection is already gone; the
+            // local player must never be trapped behind the sync overlay.
+            console.warn("Lobby konnte serverseitig nicht verlassen werden.", error);
+        }
+        match.paused = false;
+        match.online = null;
+        gameState.onlineLobbyId = null;
+        gameState.onlineChannelToken = null;
+        gameState.onlineInviteCode = null;
+        gameState.onlineRole = null;
+        gameState.onlineProfileId = null;
+        gameState.onlinePlayers = [];
+        gameState.onlineSeat = null;
+        localStorage.removeItem("imperivm.online.lobby");
+        localStorage.removeItem("imperivm.online.invite");
+        changeScreen("online");
     };
 
     screen.querySelector('[data-action="open-game-menu"]').addEventListener("click", () => { gameMenuEl.hidden = false; });
@@ -691,7 +725,7 @@ export function renderGameScreen(root, navState) {
     screen.querySelector('[data-action="leave-game"]').addEventListener("click", () => {
         if (match.aiTrainingMode) { leaveCurrentGame(); return; }
         if (match.online) {
-            leaveCurrentGame();
+            void leaveOnlineGame(screen.querySelector('[data-action="leave-game"]'));
             return;
         }
         if (gameState.tutorialMode) finishTutorial();
@@ -701,6 +735,9 @@ export function renderGameScreen(root, navState) {
         gameMenuEl.hidden = true;
         showGameOver(gameOverEl);
         clearSavedGame();
+    });
+    screen.querySelector('[data-action="leave-online-game"]')?.addEventListener("click", (event) => {
+        void leaveOnlineGame(event.currentTarget);
     });
     screen.querySelector('[data-action="next-training-round"]').addEventListener("click", () => {
         gameState.aiTrainingMode = true;
@@ -741,7 +778,8 @@ export function renderGameScreen(root, navState) {
         if (navState.onlineRole === "guest") {
             onlineSyncTimeout = window.setTimeout(() => {
                 const overlay = screen.querySelector(".online-sync-overlay");
-                if (overlay && !overlay.hidden) overlay.textContent = "Noch kein Spielstand vom Host angekommen. Prüfe, ob der Host die Partie geöffnet hat und verbunden ist.";
+                const message = overlay?.querySelector(".online-sync-overlay__message");
+                if (overlay && !overlay.hidden && message) message.textContent = "Noch kein Spielstand vom Host angekommen. Prüfe, ob der Host die Partie geöffnet hat und verbunden ist.";
             }, 10000);
         }
         void connectOnlineGame({
@@ -759,7 +797,8 @@ export function renderGameScreen(root, navState) {
             const indicator = screen.querySelector(".realtime-indicator");
             if (indicator) indicator.textContent = "Mehrspieler-Verbindung fehlgeschlagen";
             const overlay = screen.querySelector(".online-sync-overlay");
-            if (overlay) overlay.textContent = `Mehrspieler-Verbindung fehlgeschlagen: ${error?.message || "Echtzeitkanal nicht erreichbar."} · Zurück zum Start über die obere Menüschaltfläche.`;
+            const message = overlay?.querySelector(".online-sync-overlay__message");
+            if (message) message.textContent = `Mehrspieler-Verbindung fehlgeschlagen: ${error?.message || "Echtzeitkanal nicht erreichbar."}`;
         });
     }
     if (match.gameOver) showGameOver(gameOverEl);

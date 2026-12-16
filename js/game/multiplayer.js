@@ -53,6 +53,7 @@ export function prepareOnlineMatch(navState) {
     const localToCanonical = Object.fromEntries(Object.entries(canonicalToLocal).map(([canonical, local]) => [local, canonical]));
     match.online = {
         lobbyId: navState.onlineLobbyId,
+        channelToken: navState.onlineChannelToken,
         role: localPlayer.isHost ? "host" : "guest",
         profileId: localPlayer.profileId,
         seat: localPlayer.seat,
@@ -87,6 +88,7 @@ export async function connectOnlineGame({ onSnapshot, onStatus } = {}) {
     await disconnectOnlineGame();
     snapshotSequence = 0;
     liveLobby = await online.subscribeToLobby(onlineState.lobbyId, {
+        channelToken: onlineState.channelToken,
         onStatus,
         onBroadcast: (event, payload) => {
             if (payload?.lobbyId !== onlineState.lobbyId) return;

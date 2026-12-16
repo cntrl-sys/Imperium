@@ -41,10 +41,13 @@ create table if not exists public.lobbies (
     is_public boolean not null default false,
     status text not null default 'waiting' check (status in ('waiting', 'running', 'finished', 'cancelled')),
     invite_hash text not null unique,
+    channel_token uuid,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     constraint lobby_title_length check (char_length(title) between 3 and 48)
 );
+
+alter table public.lobbies add column if not exists channel_token uuid;
 
 create index if not exists lobbies_public_waiting_idx on public.lobbies (created_at desc) where is_public and status = 'waiting';
 
@@ -197,7 +200,7 @@ revoke all on public.profiles, public.follows, public.lobbies, public.lobby_play
 grant select (id, username, display_name, avatar_url, preferred_nation, games_played, games_won, xp, level, is_guest, created_at) on public.profiles to anon, authenticated;
 grant update (username, display_name, avatar_url, preferred_nation, updated_at) on public.profiles to authenticated;
 grant select, insert, delete on public.follows to authenticated;
-grant select (id, host_profile_id, title, map_id, opponent_count, is_public, status, created_at, updated_at) on public.lobbies to authenticated;
+grant select (id, host_profile_id, title, map_id, opponent_count, is_public, status, created_at, updated_at, channel_token) on public.lobbies to authenticated;
 grant update (title, map_id, opponent_count, is_public, updated_at) on public.lobbies to authenticated;
 grant select on public.lobby_players to authenticated;
 grant update (nation_id, is_ready) on public.lobby_players to authenticated;
@@ -276,7 +279,7 @@ begin
     select p.is_guest into v_guest from public.profiles p where p.id = v_uid;
     if coalesce(v_guest, true) then raise exception 'Nur angemeldete Profile können Lobbys erstellen'; end if;
     if p_opponent_count not between 1 and 8 then raise exception 'Ungültige Gegnerzahl'; end if;
-    if p_map_id not in ('goldene-ebene','nordmark','wuestenpfad','inselarchipel','saphirmeer','bergpass','flussdelta') then raise exception 'Unbekannte Karte'; end if;
+    if p_map_id not in ('goldene-ebene','nordmark','wuestenpfad','inselarchipel','saphirmeer','bergpass','flussdelta','pixel-reich') then raise exception 'Unbekannte Karte'; end if;
     if p_invite_hash !~ '^[a-f0-9]{64}$' then raise exception 'Ungültiger Einladungscode'; end if;
     insert into public.lobbies (host_profile_id, title, map_id, opponent_count, is_public, invite_hash)
     values (v_uid, left(trim(p_title), 48), p_map_id, p_opponent_count, coalesce(p_is_public, false), p_invite_hash)
@@ -399,12 +402,16 @@ declare
     v_uid uuid := (select auth.uid());
 begin
     if v_uid is null or not (select private.is_lobby_host(p_lobby_id)) then raise exception 'Nur der Lobby-Host kann das Spiel starten'; end if;
-    update public.lobbies set status = 'running', updated_at = now()
+    update public.lobbies set status = 'running', channel_token = gen_random_uuid(), updated_at = now()
     where id = p_lobby_id and host_profile_id = v_uid and status = 'waiting';
     if not found then raise exception 'Die Lobby kann nicht gestartet werden'; end if;
     return p_lobby_id;
 end;
 $$;
+
+-- Older running games get a channel token too; RLS still hides it from non-members.
+update public.lobbies set channel_token = gen_random_uuid()
+where status = 'running' and channel_token is null;
 
 create or replace function public.leave_lobby(p_lobby_id uuid)
 returns text
@@ -417,8 +424,8 @@ declare
     v_lobby public.lobbies%rowtype;
 begin
     if v_uid is null then raise exception 'Anmeldung erforderlich'; end if;
-    select * into v_lobby from public.lobbies where id = p_lobby_id and status = 'waiting' for update;
-    if not found then raise exception 'Diese Lobby läuft bereits oder ist nicht verfügbar'; end if;
+    select * into v_lobby from public.lobbies where id = p_lobby_id and status in ('waiting', 'running') for update;
+    if not found then raise exception 'Diese Lobby ist nicht mehr verfügbar'; end if;
     if not exists (select 1 from public.lobby_players where lobby_id = p_lobby_id and profile_id = v_uid) then
         raise exception 'Du bist nicht Teil dieser Lobby';
     end if;

@@ -625,11 +625,24 @@ button {
     font: 600 1rem var(--font-display);
     letter-spacing: 0.04em;
     text-align: center;
-    pointer-events: none;
+    pointer-events: auto;
     backdrop-filter: blur(6px);
 }
 
 .online-sync-overlay[hidden] { display: none; }
+.online-sync-overlay__panel {
+    display: grid;
+    justify-items: center;
+    gap: 1.25rem;
+    width: min(100%, 38rem);
+    padding: 2rem;
+    border: 1px solid rgba(226, 189, 105, 0.55);
+    border-radius: 0.75rem;
+    background: rgba(15, 20, 19, 0.96);
+    box-shadow: 0 1.5rem 5rem rgba(0, 0, 0, 0.55);
+    line-height: 1.6;
+}
+.online-sync-overlay__message { display: block; }
 
 .game-screen__panel {
     text-align: center;

@@ -422,11 +422,16 @@ export function renderOnlineScreen(root, state) {
 
     async function launchLobby(lobby, profile) {
         if (launchingLobby || lobby.status !== "running") return;
+        if (!lobby.channel_token) {
+            say("Der Spielkanal fehlt. Bitte erstelle eine neue Lobby und starte sie erneut.", true);
+            return;
+        }
         const player = lobby.players.find((entry) => entry.profile_id === profile.id);
         if (!player) { say("Du bist nicht mehr Teil dieser Lobby.", true); forgetLobby(); return; }
         launchingLobby = true;
         await closeLobbyWatch();
         gameState.onlineLobbyId = lobby.id;
+        gameState.onlineChannelToken = lobby.channel_token;
         gameState.onlineInviteCode = state.onlineInviteCode;
         gameState.onlineRole = player.is_host ? "host" : "guest";
         gameState.onlineProfileId = profile.id;

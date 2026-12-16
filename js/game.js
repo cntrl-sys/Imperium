@@ -16,6 +16,7 @@ export const gameState = {
     aiTrainingMapId: "bergpass",
     pendingInvite: null,
     onlineLobbyId: null,
+    onlineChannelToken: null,
     onlineInviteCode: null,
     onlineRole: null,
     onlineProfileId: null,

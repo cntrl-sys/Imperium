@@ -159,7 +159,7 @@ export async function listPublicLobbies() {
 export async function getLobby(lobbyId) {
     const client = await requireClient();
     const { data, error } = await client.from("lobbies")
-        .select("id,title,host_profile_id,map_id,opponent_count,is_public,status,created_at")
+        .select("id,title,host_profile_id,map_id,opponent_count,is_public,status,created_at,channel_token")
         .eq("id", lobbyId)
         .single();
     if (error) throw error;
@@ -195,21 +195,33 @@ export async function acceptLobbyInvitation(inviteId) {
     return data;
 }
 
-export async function subscribeToLobby(lobbyId, { onChange, onBroadcast, onStatus } = {}) {
-    const { client, user } = await getSession();
-    if (!user) throw new Error("Bitte melde dich zuerst an.");
-    const channel = client.channel(`lobby:${lobbyId}`, {
-        config: { private: true, presence: { key: user.id } }
-    })
-        .on("postgres_changes", { event: "*", schema: "public", table: "lobbies", filter: `id=eq.${lobbyId}` }, onChange || (() => {}))
-        .on("postgres_changes", { event: "*", schema: "public", table: "lobby_players", filter: `lobby_id=eq.${lobbyId}` }, onChange || (() => {}))
-        .on("postgres_changes", { event: "*", schema: "public", table: "lobby_invites", filter: `lobby_id=eq.${lobbyId}` }, onChange || (() => {}))
+export async function subscribeToLobby(lobbyId, { onChange, onBroadcast, onStatus, channelToken } = {}) {
+    const { client, session, user } = await getSession();
+    if (!user || !session?.access_token) throw new Error("Deine Online-Sitzung ist abgelaufen. Melde dich erneut an.");
+    // Realtime keeps its own socket. Attach the current token before subscribing
+    // so lobby Postgres Changes are evaluated for the restored signed-in user.
+    await client.realtime.setAuth(session.access_token);
+    // Pregame channels only carry RLS-protected Postgres changes. Game traffic
+    // uses a separate, random capability token created when the host starts.
+    const topic = channelToken ? `game:${channelToken}` : `lobby:${lobbyId}`;
+    const channel = client.channel(topic, {
+        config: { private: false, presence: { key: user.id } }
+    });
+    if (!channelToken) {
+        channel
+            .on("postgres_changes", { event: "*", schema: "public", table: "lobbies", filter: `id=eq.${lobbyId}` }, onChange || (() => {}))
+            .on("postgres_changes", { event: "*", schema: "public", table: "lobby_players", filter: `lobby_id=eq.${lobbyId}` }, onChange || (() => {}))
+            .on("postgres_changes", { event: "*", schema: "public", table: "lobby_invites", filter: `lobby_id=eq.${lobbyId}` }, onChange || (() => {}));
+    }
+    channel
         .on("broadcast", { event: "game-state" }, ({ payload }) => onBroadcast?.("game-state", payload))
         .on("broadcast", { event: "game-command" }, ({ payload }) => onBroadcast?.("game-command", payload))
         .on("presence", { event: "sync" }, () => onBroadcast?.("presence", channel.presenceState()));
     await subscribeChannel(channel, onStatus);
-    const presenceStatus = await channel.track({ user_id: user.id, online_at: new Date().toISOString() });
-    if (presenceStatus !== "ok") throw new Error("Der Lobby-Anwesenheitsstatus konnte nicht aktiviert werden.");
+    if (channelToken) {
+        const presenceStatus = await channel.track({ user_id: user.id, online_at: new Date().toISOString() });
+        if (presenceStatus !== "ok") throw new Error("Der Spiel-Anwesenheitsstatus konnte nicht aktiviert werden.");
+    }
     return {
         channel,
         send: (event, payload) => channel.send({ type: "broadcast", event, payload }),
